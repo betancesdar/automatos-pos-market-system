@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, AuditActor } from '../../common/audit.module';
 import { PaymentMethod, Prisma } from '@prisma/client';
+import { buildSpreadsheet, type SheetColumn } from '../../common/spreadsheet.util';
 
 /** DGII expense classification codes for Formato 606. */
 export const DGII_EXPENSE_CATEGORIES: Record<string, string> = {
@@ -492,7 +493,121 @@ export class AccountingService {
       balance,
       aPagar: balance > 0 ? balance : 0,
       aFavor: balance < 0 ? Math.abs(balance) : 0,
+      // Resumen presentable del IT-1 (texto descargable).
+      txt: [
+        `DECLARACION ITBIS (IT-1) - PERIODO ${year}-${String(month).padStart(2, '0')}`,
+        `ITBIS cobrado en ventas:     ${itbisCobrado.toFixed(2)}`,
+        `ITBIS adelantado en compras: ${itbisAdelantado.toFixed(2)}`,
+        `ITBIS retenido:              ${(purchasesAgg._sum.itbisRetenido ?? 0).toFixed(2)}`,
+        `----------------------------------------`,
+        balance >= 0
+          ? `ITBIS A PAGAR:               ${balance.toFixed(2)}`
+          : `SALDO A FAVOR:               ${Math.abs(balance).toFixed(2)}`,
+      ].join('\n'),
     };
+  }
+
+  /**
+   * Retenciones de ITBIS e ISR practicadas a proveedores (base para Formato 623 /
+   * IR-17). Agrupa las compras del mes que tengan retención > 0.
+   */
+  async retentionsReport(tenantId: string, year: number, month: number) {
+    const { from, to } = monthRange(year, month);
+    const purchases = await this.prisma.purchase.findMany({
+      where: {
+        tenantId,
+        date: { gte: from, lt: to },
+        OR: [{ itbisRetenido: { gt: 0 } }, { isrRetenido: { gt: 0 } }],
+      },
+      orderBy: { date: 'asc' },
+    });
+
+    const rows = purchases.map((p) => ({
+      rncCedula: p.supplierRnc,
+      tipoId: p.supplierRnc.length === 9 ? '1' : '2',
+      proveedor: p.supplierName,
+      ncf: p.ncf,
+      fecha: fmtDate(p.date),
+      montoFacturado: parseFloat((p.total - p.itbis).toFixed(2)),
+      itbisRetenido: p.itbisRetenido,
+      isrRetenido: p.isrRetenido,
+    }));
+
+    const txt = rows
+      .map((r) =>
+        [r.rncCedula, r.tipoId, r.ncf, r.fecha, r.montoFacturado.toFixed(2), r.itbisRetenido.toFixed(2), r.isrRetenido.toFixed(2)].join('|'),
+      )
+      .join('\n');
+
+    return {
+      period: `${year}${String(month).padStart(2, '0')}`,
+      count: rows.length,
+      totals: {
+        itbisRetenido: sum(rows.map((r) => r.itbisRetenido)),
+        isrRetenido: sum(rows.map((r) => r.isrRetenido)),
+      },
+      rows,
+      txt,
+    };
+  }
+
+  /**
+   * Genera la descarga de un formato DGII (.txt oficial o .xlsx legible).
+   * `kind` = '606' | '607' | '608' | 'it1' | '623'.
+   */
+  async reportExport(
+    tenantId: string,
+    kind: string,
+    year: number,
+    month: number,
+    format: 'txt' | 'xlsx',
+  ): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
+    const period = `${year}${String(month).padStart(2, '0')}`;
+    const stamp = `${kind}_${period}`;
+
+    const build = async (): Promise<{ txt: string; columns: SheetColumn[]; rows: Record<string, unknown>[] }> => {
+      switch (kind) {
+        case '606': {
+          const r = await this.report606(tenantId, year, month);
+          return { txt: r.txt, columns: COLS_606, rows: r.rows as unknown as Record<string, unknown>[] };
+        }
+        case '607': {
+          const r = await this.report607(tenantId, year, month);
+          return { txt: r.txt, columns: COLS_607, rows: r.rows as unknown as Record<string, unknown>[] };
+        }
+        case '608': {
+          const r = await this.report608(tenantId, year, month);
+          return { txt: r.txt, columns: COLS_608, rows: r.rows as unknown as Record<string, unknown>[] };
+        }
+        case '623': {
+          const r = await this.retentionsReport(tenantId, year, month);
+          return { txt: r.txt, columns: COLS_623, rows: r.rows as unknown as Record<string, unknown>[] };
+        }
+        case 'it1': {
+          const r = await this.itbisSummary(tenantId, year, month);
+          const rows = [
+            { concepto: 'ITBIS cobrado en ventas', monto: r.ventas.itbisCobrado },
+            { concepto: 'ITBIS adelantado en compras', monto: r.compras.itbisAdelantado },
+            { concepto: 'ITBIS retenido', monto: r.compras.itbisRetenido },
+            { concepto: r.balance >= 0 ? 'ITBIS a pagar' : 'Saldo a favor', monto: Math.abs(r.balance) },
+          ];
+          return { txt: r.txt, columns: COLS_IT1, rows };
+        }
+        default:
+          throw new BadRequestException('Formato no válido');
+      }
+    };
+
+    const { txt, columns, rows } = await build();
+    if (format === 'xlsx') {
+      const buffer = await buildSpreadsheet('xlsx', kind.toUpperCase(), columns, rows);
+      return {
+        buffer,
+        filename: `${stamp}.xlsx`,
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      };
+    }
+    return { buffer: Buffer.from(txt, 'utf8'), filename: `${stamp}.txt`, contentType: 'text/plain; charset=utf-8' };
   }
 
   // ───────────────────── Cierre mensual ─────────────────────
@@ -671,3 +786,54 @@ export class AccountingService {
 function sum(nums: number[]): number {
   return parseFloat(nums.reduce((a, b) => a + b, 0).toFixed(2));
 }
+
+// Columnas legibles para las exportaciones XLSX de cada formato DGII.
+const COLS_606: SheetColumn[] = [
+  { header: 'RNC/Cédula', key: 'rncCedula', width: 16 },
+  { header: 'Tipo ID', key: 'tipoId', width: 8 },
+  { header: 'Categoría (01-11)', key: 'tipoBienServicio', width: 16 },
+  { header: 'NCF', key: 'ncf', width: 20 },
+  { header: 'Fecha', key: 'fecha', width: 12 },
+  { header: 'Monto Facturado', key: 'montoFacturado', width: 16 },
+  { header: 'ITBIS', key: 'itbisFacturado', width: 14 },
+  { header: 'ITBIS Retenido', key: 'itbisRetenido', width: 14 },
+  { header: 'ISR Retenido', key: 'isrRetenido', width: 14 },
+  { header: 'Total', key: 'total', width: 14 },
+  { header: 'Proveedor', key: 'proveedor', width: 30 },
+];
+const COLS_607: SheetColumn[] = [
+  { header: 'RNC/Cédula', key: 'rncCedula', width: 16 },
+  { header: 'Tipo ID', key: 'tipoId', width: 8 },
+  { header: 'NCF', key: 'ncf', width: 20 },
+  { header: 'Tipo Ingreso', key: 'tipoIngreso', width: 12 },
+  { header: 'Fecha', key: 'fecha', width: 12 },
+  { header: 'Monto Facturado', key: 'montoFacturado', width: 16 },
+  { header: 'ITBIS', key: 'itbisFacturado', width: 14 },
+  { header: 'Efectivo', key: 'efectivo', width: 12 },
+  { header: 'Tarjeta', key: 'tarjeta', width: 12 },
+  { header: 'Transferencia', key: 'transferencia', width: 14 },
+  { header: 'Total', key: 'total', width: 14 },
+  { header: 'Cliente', key: 'cliente', width: 30 },
+];
+const COLS_608: SheetColumn[] = [
+  { header: 'NCF', key: 'ncf', width: 20 },
+  { header: 'Fecha', key: 'fecha', width: 12 },
+  { header: 'Tipo Anulación', key: 'tipoAnulacion', width: 14 },
+  { header: 'Motivo', key: 'motivo', width: 30 },
+  { header: 'Factura', key: 'factura', width: 16 },
+  { header: 'Total', key: 'total', width: 14 },
+];
+const COLS_623: SheetColumn[] = [
+  { header: 'RNC/Cédula', key: 'rncCedula', width: 16 },
+  { header: 'Tipo ID', key: 'tipoId', width: 8 },
+  { header: 'Proveedor', key: 'proveedor', width: 30 },
+  { header: 'NCF', key: 'ncf', width: 20 },
+  { header: 'Fecha', key: 'fecha', width: 12 },
+  { header: 'Monto Facturado', key: 'montoFacturado', width: 16 },
+  { header: 'ITBIS Retenido', key: 'itbisRetenido', width: 14 },
+  { header: 'ISR Retenido', key: 'isrRetenido', width: 14 },
+];
+const COLS_IT1: SheetColumn[] = [
+  { header: 'Concepto', key: 'concepto', width: 34 },
+  { header: 'Monto', key: 'monto', width: 16 },
+];

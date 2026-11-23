@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../../lib/api';
+import {
+  SoftCard, SectionHeader, Button, Field, inputClass, EmptyState, Pill,
+  SegmentedNav, TableShell, thClass, thNum, tdClass, tdNum, trClass, theadClass,
+} from '../ui';
 
 interface Account { id: string; code: string; name: string; type: string; active: boolean }
 interface JournalLineView { id: string; debit: string; credit: string; account: { code: string; name: string; type: string } }
@@ -10,7 +14,7 @@ interface LedgerRow { entryId: string; date: string; memo: string | null; source
 interface IncomeStatement { income: { code: string; name: string; amount: string }[]; expense: { code: string; name: string; amount: string }[]; totalIncome: string; totalExpense: string; netIncome: string }
 interface BalanceSheet { assets: { code: string; name: string; amount: string }[]; liabilities: { code: string; name: string; amount: string }[]; equity: { code: string; name: string; amount: string }[]; totalAssets: string; totalLiabilities: string; totalEquity: string; balanced: boolean }
 
-type Sub = 'accounts' | 'journal' | 'ledger' | 'statements';
+type Sub = 'journal' | 'ledger' | 'statements' | 'accounts';
 
 const TYPE_LABEL: Record<string, string> = { ASSET: 'Activo', LIABILITY: 'Pasivo', EQUITY: 'Capital', INCOME: 'Ingreso', EXPENSE: 'Gasto' };
 const SOURCE_LABEL: Record<string, string> = { SALE: 'Venta', PURCHASE: 'Compra', CREDIT_PAYMENT: 'Abono', SUPPLIER_PAYMENT: 'Pago prov.', CASH: 'Caja', MANUAL: 'Manual' };
@@ -33,18 +37,21 @@ export function LedgerPanel({ tenantId, canManage }: { tenantId: string; canMana
   const flash = (m: string) => { setNotice(m); setTimeout(() => setNotice(''), 3000); };
 
   return (
-    <div className="space-y-4">
-      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
-      {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-700">{notice}</div>}
+    <div className="space-y-5">
+      {error && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">{error}</div>}
+      {notice && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">{notice}</div>}
 
-      <div className="flex flex-wrap gap-2">
-        {([['journal', '📓 Libro Diario'], ['ledger', '📗 Libro Mayor'], ['statements', '📊 Estados Financieros'], ['accounts', '🗂️ Catálogo de Cuentas']] as [Sub, string][]).map(([k, l]) => (
-          <button key={k} onClick={() => setSub(k)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${sub === k ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
-            {l}
-          </button>
-        ))}
-      </div>
+      <SegmentedNav
+        layoutId="ledger-indicator"
+        items={[
+          { key: 'journal', label: 'Libro Diario', icon: <span>📓</span> },
+          { key: 'ledger', label: 'Libro Mayor', icon: <span>📗</span> },
+          { key: 'statements', label: 'Estados Financieros', icon: <span>📊</span> },
+          { key: 'accounts', label: 'Catálogo de Cuentas', icon: <span>🗂️</span> },
+        ]}
+        active={sub}
+        onChange={(k) => setSub(k as Sub)}
+      />
 
       {sub === 'accounts' && <AccountsTab tenantId={tenantId} canManage={canManage} accounts={accounts} reload={loadAccounts} setError={setError} flash={flash} />}
       {sub === 'journal' && <JournalTab tenantId={tenantId} canManage={canManage} accounts={accounts} busy={busy} setBusy={setBusy} setError={setError} flash={flash} />}
@@ -71,39 +78,34 @@ function AccountsTab({ tenantId, canManage, accounts, reload, setError, flash }:
   };
 
   return (
-    <div className="space-y-3">
-      {canManage && (
-        <div className="flex justify-end">
-          <button onClick={() => setShow((v) => !v)} className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">
-            {show ? 'Cerrar' : '+ Nueva cuenta'}
-          </button>
-        </div>
-      )}
+    <div className="space-y-4">
+      <SectionHeader
+        title="Catálogo de cuentas"
+        description="El plan contable base se crea solo la primera vez. Agrega cuentas propias según necesites."
+        actions={canManage ? <Button variant={show ? 'ghost' : 'secondary'} onClick={() => setShow((v) => !v)}>{show ? 'Cerrar' : '+ Nueva cuenta'}</Button> : undefined}
+      />
       {show && (
-        <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-4">
-          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Código (ej. 1101)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre de la cuenta" className="rounded-lg border border-slate-300 px-3 py-2 text-sm sm:col-span-2" />
-          <select value={type} onChange={(e) => setType(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            {Object.entries(TYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-          <div className="sm:col-span-4 flex justify-end"><button onClick={create} className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-bold text-white hover:bg-indigo-500">Crear cuenta</button></div>
-        </div>
+        <SoftCard>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Field label="Código"><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Ej. 1101" className={inputClass} /></Field>
+            <Field label="Nombre de la cuenta" className="sm:col-span-2"><input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} /></Field>
+            <Field label="Tipo"><select value={type} onChange={(e) => setType(e.target.value)} className={inputClass}>{Object.entries(TYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+          </div>
+          <div className="mt-4 flex justify-end"><Button onClick={create}>Crear cuenta</Button></div>
+        </SoftCard>
       )}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <table className="w-full text-sm">
-          <thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-xs text-slate-500"><th className="px-4 py-3">Código</th><th className="px-4 py-3">Cuenta</th><th className="px-4 py-3">Tipo</th></tr></thead>
-          <tbody>
-            {accounts.map((a) => (
-              <tr key={a.id} className="border-b border-slate-100">
-                <td className="px-4 py-2.5 font-mono text-slate-700">{a.code}</td>
-                <td className="px-4 py-2.5 text-slate-700">{a.name}</td>
-                <td className="px-4 py-2.5 text-slate-500">{TYPE_LABEL[a.type]}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-xs text-slate-400">El catálogo base se crea automáticamente la primera vez. Puedes agregar cuentas propias o importar desde otro sistema.</p>
+      <TableShell>
+        <thead className={theadClass}><tr><th className={thClass}>Código</th><th className={thClass}>Cuenta</th><th className={thClass}>Tipo</th></tr></thead>
+        <tbody>
+          {accounts.map((a) => (
+            <tr key={a.id} className={trClass}>
+              <td className={`${tdClass} font-mono`}>{a.code}</td>
+              <td className={tdClass}>{a.name}</td>
+              <td className={tdClass}><Pill>{TYPE_LABEL[a.type]}</Pill></td>
+            </tr>
+          ))}
+        </tbody>
+      </TableShell>
     </div>
   );
 }
@@ -156,72 +158,68 @@ function JournalTab({ tenantId, canManage, accounts, busy, setBusy, setError, fl
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="text-sm"><span className="mb-1 block text-xs text-slate-500">Desde</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
-        <label className="text-sm"><span className="mb-1 block text-xs text-slate-500">Hasta</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
+        <Field label="Desde" className="w-40"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={inputClass} /></Field>
+        <Field label="Hasta" className="w-40"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inputClass} /></Field>
         {canManage && (
-          <>
-            <button onClick={sync} disabled={busy} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50">
-              {busy ? '…' : '⚙️ Generar asientos (ventas/compras)'}
-            </button>
-            <button onClick={() => setShowNew((v) => !v)} className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">{showNew ? 'Cerrar' : '+ Asiento manual'}</button>
-          </>
+          <div className="flex gap-2 pb-0.5">
+            <Button variant="secondary" onClick={sync} disabled={busy}>{busy ? '…' : '⚙️ Generar asientos'}</Button>
+            <Button variant="ghost" onClick={() => setShowNew((v) => !v)}>{showNew ? 'Cerrar' : '+ Asiento manual'}</Button>
+          </div>
         )}
       </div>
 
       {showNew && (
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <SoftCard className="space-y-3">
           <div className="flex flex-wrap gap-3">
-            <label className="text-sm"><span className="mb-1 block text-xs text-slate-500">Fecha</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
-            <label className="flex-1 text-sm"><span className="mb-1 block text-xs text-slate-500">Descripción</span><input value={memo} onChange={(e) => setMemo(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="Concepto del asiento" /></label>
+            <Field label="Fecha" className="w-44"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClass} /></Field>
+            <Field label="Descripción" className="flex-1"><input value={memo} onChange={(e) => setMemo(e.target.value)} className={inputClass} placeholder="Concepto del asiento" /></Field>
           </div>
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Cuenta</th><th className="py-1 text-right">Débito</th><th className="py-1 text-right">Crédito</th></tr></thead>
+            <thead><tr className="text-left text-xs text-slate-400"><th className="py-1 font-medium">Cuenta</th><th className="py-1 text-right font-medium">Débito</th><th className="py-1 text-right font-medium">Crédito</th></tr></thead>
             <tbody>
               {lines.map((l, i) => (
                 <tr key={i}>
                   <td className="py-1 pr-2">
-                    <select value={l.accountId} onChange={(e) => setLine(i, { accountId: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1 text-sm">
+                    <select value={l.accountId} onChange={(e) => setLine(i, { accountId: e.target.value })} className={inputClass}>
                       <option value="">— Cuenta —</option>
                       {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
                     </select>
                   </td>
-                  <td className="py-1"><input type="number" value={l.debit} onChange={(e) => setLine(i, { debit: e.target.value, credit: '' })} className="w-28 rounded border border-slate-300 px-2 py-1 text-right text-sm" /></td>
-                  <td className="py-1 pl-2"><input type="number" value={l.credit} onChange={(e) => setLine(i, { credit: e.target.value, debit: '' })} className="w-28 rounded border border-slate-300 px-2 py-1 text-right text-sm" /></td>
+                  <td className="py-1"><input type="number" value={l.debit} onChange={(e) => setLine(i, { debit: e.target.value, credit: '' })} className={`${inputClass} w-28 text-right`} /></td>
+                  <td className="py-1 pl-2"><input type="number" value={l.credit} onChange={(e) => setLine(i, { credit: e.target.value, debit: '' })} className={`${inputClass} w-28 text-right`} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
           <div className="flex items-center justify-between">
-            <button onClick={() => setLines((ls) => [...ls, { accountId: '', debit: '', credit: '' }])} className="text-sm font-medium text-indigo-600">+ Agregar línea</button>
-            <div className={`text-sm font-semibold ${totals.balanced ? 'text-emerald-600' : 'text-rose-600'}`}>
-              Débitos {money(totals.d)} · Créditos {money(totals.c)} {totals.balanced ? '✓' : '✗'}
-            </div>
+            <button onClick={() => setLines((ls) => [...ls, { accountId: '', debit: '', credit: '' }])} className="text-sm font-medium text-indigo-600 hover:text-indigo-500">+ Agregar línea</button>
+            <div className={`text-sm font-semibold ${totals.balanced ? 'text-emerald-600' : 'text-rose-600'}`}>Débitos {money(totals.d)} · Créditos {money(totals.c)} {totals.balanced ? '✓' : '✗'}</div>
           </div>
-          <div className="flex justify-end"><button onClick={saveEntry} disabled={busy || !totals.balanced} className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-bold text-white hover:bg-indigo-500 disabled:opacity-50">Registrar asiento</button></div>
-        </div>
+          <div className="flex justify-end"><Button onClick={saveEntry} disabled={busy || !totals.balanced}>Registrar asiento</Button></div>
+        </SoftCard>
       )}
 
       <div className="space-y-3">
         {entries.length === 0 ? (
-          <p className="py-10 text-center text-slate-400">Sin asientos en este rango. Usa «Generar asientos» para contabilizar ventas y compras.</p>
+          <SoftCard><EmptyState icon="📓" title="Sin asientos en este rango" hint="Usa «Generar asientos» para contabilizar ventas y compras automáticamente." /></SoftCard>
         ) : entries.map((e) => (
-          <div key={e.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex items-center justify-between bg-slate-50 px-4 py-2 text-sm">
+          <SoftCard key={e.id} padded={false} className="overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-5 py-3 text-sm">
               <span className="font-semibold text-slate-700">{new Date(e.date).toLocaleDateString('es-DO')} · {e.memo || 'Asiento'}</span>
-              <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-600">{SOURCE_LABEL[e.sourceType] || e.sourceType}</span>
+              <Pill>{SOURCE_LABEL[e.sourceType] || e.sourceType}</Pill>
             </div>
             <table className="w-full text-sm">
               <tbody>
                 {e.lines.map((l) => (
-                  <tr key={l.id} className="border-t border-slate-100">
-                    <td className="px-4 py-1.5 text-slate-600"><span className="font-mono text-xs text-slate-400">{l.account.code}</span> {l.account.name}</td>
-                    <td className="px-4 py-1.5 text-right tabular-nums text-slate-700">{Number(l.debit) > 0 ? money(l.debit) : ''}</td>
-                    <td className="px-4 py-1.5 text-right tabular-nums text-slate-700">{Number(l.credit) > 0 ? money(l.credit) : ''}</td>
+                  <tr key={l.id} className="border-t border-slate-50">
+                    <td className="px-5 py-2 text-slate-600"><span className="font-mono text-xs text-slate-400">{l.account.code}</span> {l.account.name}</td>
+                    <td className="px-5 py-2 text-right tabular-nums text-slate-700">{Number(l.debit) > 0 ? money(l.debit) : ''}</td>
+                    <td className="px-5 py-2 text-right tabular-nums text-slate-700">{Number(l.credit) > 0 ? money(l.credit) : ''}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </SoftCard>
         ))}
       </div>
     </div>
@@ -244,33 +242,27 @@ function LedgerTab({ tenantId, accounts, setError }: { tenantId: string; account
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="text-sm"><span className="mb-1 block text-xs text-slate-500">Cuenta</span>
-          <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
-          </select>
-        </label>
-        <label className="text-sm"><span className="mb-1 block text-xs text-slate-500">Desde</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
-        <label className="text-sm"><span className="mb-1 block text-xs text-slate-500">Hasta</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
+        <Field label="Cuenta" className="min-w-56 flex-1"><select value={accountId} onChange={(e) => setAccountId(e.target.value)} className={inputClass}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select></Field>
+        <Field label="Desde" className="w-40"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={inputClass} /></Field>
+        <Field label="Hasta" className="w-40"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inputClass} /></Field>
       </div>
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <table className="w-full text-sm">
-          <thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-xs text-slate-500"><th className="px-4 py-3">Fecha</th><th className="px-4 py-3">Concepto</th><th className="px-4 py-3 text-right">Débito</th><th className="px-4 py-3 text-right">Crédito</th><th className="px-4 py-3 text-right">Saldo</th></tr></thead>
-          <tbody>
-            {!data || data.rows.length === 0 ? (
-              <tr><td colSpan={5} className="py-10 text-center text-slate-400">Sin movimientos en este rango.</td></tr>
-            ) : data.rows.map((r, i) => (
-              <tr key={i} className="border-b border-slate-100">
-                <td className="px-4 py-2 text-slate-500">{new Date(r.date).toLocaleDateString('es-DO')}</td>
-                <td className="px-4 py-2 text-slate-600">{r.memo || SOURCE_LABEL[r.sourceType] || '—'}</td>
-                <td className="px-4 py-2 text-right tabular-nums">{Number(r.debit) > 0 ? money(r.debit) : ''}</td>
-                <td className="px-4 py-2 text-right tabular-nums">{Number(r.credit) > 0 ? money(r.credit) : ''}</td>
-                <td className="px-4 py-2 text-right font-semibold tabular-nums">{money(r.balance)}</td>
-              </tr>
-            ))}
-          </tbody>
-          {data && <tfoot><tr className="bg-slate-50 font-bold"><td colSpan={4} className="px-4 py-2 text-right">Saldo final</td><td className="px-4 py-2 text-right tabular-nums">{money(data.balance)}</td></tr></tfoot>}
-        </table>
-      </div>
+      <TableShell>
+        <thead className={theadClass}><tr><th className={thClass}>Fecha</th><th className={thClass}>Concepto</th><th className={thNum}>Débito</th><th className={thNum}>Crédito</th><th className={thNum}>Saldo</th></tr></thead>
+        <tbody>
+          {!data || data.rows.length === 0 ? (
+            <tr><td colSpan={5} className="px-5 py-10 text-center text-slate-400">Sin movimientos en este rango.</td></tr>
+          ) : data.rows.map((r, i) => (
+            <tr key={i} className={trClass}>
+              <td className={`${tdClass} text-slate-500`}>{new Date(r.date).toLocaleDateString('es-DO')}</td>
+              <td className={tdClass}>{r.memo || SOURCE_LABEL[r.sourceType] || '—'}</td>
+              <td className={tdNum}>{Number(r.debit) > 0 ? money(r.debit) : ''}</td>
+              <td className={tdNum}>{Number(r.credit) > 0 ? money(r.credit) : ''}</td>
+              <td className={`${tdNum} font-semibold`}>{money(r.balance)}</td>
+            </tr>
+          ))}
+        </tbody>
+        {data && <tfoot><tr className="bg-slate-50 font-semibold"><td colSpan={4} className="px-5 py-3 text-right">Saldo final</td><td className="px-5 py-3 text-right tabular-nums">{money(data.balance)}</td></tr></tfoot>}
+      </TableShell>
     </div>
   );
 }
@@ -287,51 +279,47 @@ function StatementsTab({ tenantId, setError }: { tenantId: string; setError: (s:
   }, [tenantId, from, to, setError]);
 
   const Row = ({ code, name, amount }: { code: string; name: string; amount: string }) => (
-    <div className="flex justify-between py-1 text-sm"><span className="text-slate-600"><span className="font-mono text-xs text-slate-400">{code}</span> {name}</span><span className="tabular-nums text-slate-700">{money(amount)}</span></div>
+    <div className="flex justify-between py-1.5 text-sm"><span className="text-slate-600"><span className="font-mono text-xs text-slate-400">{code}</span> {name}</span><span className="tabular-nums text-slate-700">{money(amount)}</span></div>
   );
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="text-sm"><span className="mb-1 block text-xs text-slate-500">Desde</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
-        <label className="text-sm"><span className="mb-1 block text-xs text-slate-500">Hasta / Al corte</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
+        <Field label="Desde" className="w-40"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={inputClass} /></Field>
+        <Field label="Hasta / Al corte" className="w-40"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inputClass} /></Field>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <h3 className="mb-3 text-base font-bold text-slate-900">Estado de Resultados</h3>
+        <SoftCard>
+          <h3 className="mb-4 text-base font-semibold text-slate-900">Estado de Resultados</h3>
           {is && (
             <>
-              <p className="mb-1 text-xs font-semibold uppercase text-slate-400">Ingresos</p>
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Ingresos</p>
               {is.income.length ? is.income.map((r) => <Row key={r.code} {...r} />) : <p className="text-sm text-slate-400">—</p>}
-              <div className="my-1 flex justify-between border-t border-slate-100 pt-1 text-sm font-semibold"><span>Total ingresos</span><span className="tabular-nums">{money(is.totalIncome)}</span></div>
-              <p className="mb-1 mt-3 text-xs font-semibold uppercase text-slate-400">Gastos</p>
+              <div className="my-1 flex justify-between border-t border-slate-100 pt-1.5 text-sm font-semibold"><span>Total ingresos</span><span className="tabular-nums">{money(is.totalIncome)}</span></div>
+              <p className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Gastos</p>
               {is.expense.length ? is.expense.map((r) => <Row key={r.code} {...r} />) : <p className="text-sm text-slate-400">—</p>}
-              <div className="my-1 flex justify-between border-t border-slate-100 pt-1 text-sm font-semibold"><span>Total gastos</span><span className="tabular-nums">{money(is.totalExpense)}</span></div>
-              <div className={`mt-3 flex justify-between rounded-lg px-3 py-2 text-base font-bold ${Number(is.netIncome) >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
-                <span>Utilidad neta</span><span className="tabular-nums">{money(is.netIncome)}</span>
-              </div>
+              <div className="my-1 flex justify-between border-t border-slate-100 pt-1.5 text-sm font-semibold"><span>Total gastos</span><span className="tabular-nums">{money(is.totalExpense)}</span></div>
+              <div className={`mt-3 flex justify-between rounded-xl px-4 py-2.5 text-base font-semibold ${Number(is.netIncome) >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}><span>Utilidad neta</span><span className="tabular-nums">{money(is.netIncome)}</span></div>
             </>
           )}
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <h3 className="mb-3 text-base font-bold text-slate-900">Balance General</h3>
+        </SoftCard>
+        <SoftCard>
+          <h3 className="mb-4 text-base font-semibold text-slate-900">Balance General</h3>
           {bs && (
             <>
-              <p className="mb-1 text-xs font-semibold uppercase text-slate-400">Activos</p>
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Activos</p>
               {bs.assets.map((r) => <Row key={r.code} {...r} />)}
-              <div className="my-1 flex justify-between border-t border-slate-100 pt-1 text-sm font-semibold"><span>Total activos</span><span className="tabular-nums">{money(bs.totalAssets)}</span></div>
-              <p className="mb-1 mt-3 text-xs font-semibold uppercase text-slate-400">Pasivos</p>
+              <div className="my-1 flex justify-between border-t border-slate-100 pt-1.5 text-sm font-semibold"><span>Total activos</span><span className="tabular-nums">{money(bs.totalAssets)}</span></div>
+              <p className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Pasivos</p>
               {bs.liabilities.map((r) => <Row key={r.code} {...r} />)}
-              <div className="my-1 flex justify-between border-t border-slate-100 pt-1 text-sm font-semibold"><span>Total pasivos</span><span className="tabular-nums">{money(bs.totalLiabilities)}</span></div>
-              <p className="mb-1 mt-3 text-xs font-semibold uppercase text-slate-400">Patrimonio</p>
+              <div className="my-1 flex justify-between border-t border-slate-100 pt-1.5 text-sm font-semibold"><span>Total pasivos</span><span className="tabular-nums">{money(bs.totalLiabilities)}</span></div>
+              <p className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Patrimonio</p>
               {bs.equity.map((r) => <Row key={r.code} {...r} />)}
-              <div className="my-1 flex justify-between border-t border-slate-100 pt-1 text-sm font-semibold"><span>Total patrimonio</span><span className="tabular-nums">{money(bs.totalEquity)}</span></div>
-              <div className={`mt-3 rounded-lg px-3 py-2 text-center text-xs font-semibold ${bs.balanced ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                {bs.balanced ? '✓ El balance cuadra (Activos = Pasivos + Patrimonio)' : '⚠️ El balance no cuadra — revisa los asientos'}
-              </div>
+              <div className="my-1 flex justify-between border-t border-slate-100 pt-1.5 text-sm font-semibold"><span>Total patrimonio</span><span className="tabular-nums">{money(bs.totalEquity)}</span></div>
+              <div className={`mt-3 rounded-xl px-4 py-2.5 text-center text-xs font-semibold ${bs.balanced ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{bs.balanced ? '✓ El balance cuadra (Activos = Pasivos + Patrimonio)' : '⚠️ El balance no cuadra — revisa los asientos'}</div>
             </>
           )}
-        </div>
+        </SoftCard>
       </div>
     </div>
   );

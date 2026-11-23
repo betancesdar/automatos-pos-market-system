@@ -8,10 +8,12 @@ import {
   Param,
   Query,
   Req,
+  Res,
+  StreamableFile,
   BadRequestException,
   ParseIntPipe,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { AccountingService } from './accounting.service';
 import { RequirePermissions } from '../../common/auth.guard';
 import { TenantId } from '../../common/tenant.decorator';
@@ -256,6 +258,32 @@ export class AccountingController {
   ) {
     const { y, m } = parsePeriod(year, month);
     return this.accountingService.itbisSummary(tenantId, y, m);
+  }
+
+  @Get('reports/623')
+  retentions(
+    @TenantId() tenantId: string,
+    @Query('year') year: string,
+    @Query('month') month: string,
+  ) {
+    const { y, m } = parsePeriod(year, month);
+    return this.accountingService.retentionsReport(tenantId, y, m);
+  }
+
+  @Get('reports/:kind/export')
+  async exportReport(
+    @TenantId() tenantId: string,
+    @Param('kind') kind: string,
+    @Query('year') year: string,
+    @Query('month') month: string,
+    @Query('format') format: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { y, m } = parsePeriod(year, month);
+    const fmt = format === 'xlsx' ? 'xlsx' : 'txt';
+    const { buffer, filename, contentType } = await this.accountingService.reportExport(tenantId, kind, y, m, fmt);
+    res.set({ 'Content-Type': contentType, 'Content-Disposition': `attachment; filename="${filename}"` });
+    return new StreamableFile(buffer);
   }
 
   // ── Cierre mensual ──
