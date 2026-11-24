@@ -5,6 +5,7 @@ import { useAuth } from '../../../lib/auth-context';
 import { apiFetch, apiDownload, LicenseBlockedError } from '../../../lib/api';
 import { formatCurrency } from '../../../lib/format';
 import { AdminShell, Card } from '../../../components/admin/AdminShell';
+import { Pill, DataTable, type Column } from '../../../components/ui';
 import { ImportInventoryModal } from '../../../components/admin/ImportInventoryModal';
 import type { Category } from '../../../lib/pos-types';
 
@@ -320,6 +321,33 @@ export default function InventoryPage() {
     }
   };
 
+  const productColumns: Column<Product>[] = [
+    {
+      key: 'name', header: 'Producto', sortable: true, value: (p) => p.name,
+      render: (p) => (
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {p.imageUrl ? <img src={p.imageUrl} alt={p.name} className="h-full w-full object-cover" /> : <span className="text-slate-400">📦</span>}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-slate-800">{p.name}</span>
+              {p.type && p.type !== 'PRODUCT' && <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-indigo-600">{p.type === 'SERVICE' ? 'Servicio' : 'Combo'}</span>}
+            </div>
+            {p.sku && <span className="font-mono text-[11px] text-slate-400">{p.sku}</span>}
+          </div>
+        </div>
+      ),
+    },
+    { key: 'barcode', header: 'Código', value: (p) => p.barcode ?? '', render: (p) => <span className="font-mono text-xs text-slate-500">{p.barcode || '—'}</span> },
+    { key: 'category', header: 'Categoría', value: (p) => p.category?.name ?? '', render: (p) => p.category ? <Pill>{p.category.name}</Pill> : <span className="text-slate-300">—</span> },
+    { key: 'zone', header: 'Zona', value: (p) => p.zone?.name ?? '', render: (p) => p.zone ? <Pill tone="emerald">📍 {p.zone.name}</Pill> : <span className="text-slate-300">—</span> },
+    { key: 'cost', header: 'Costo', align: 'right', sortable: true, value: (p) => p.cost, render: (p) => <span className="text-slate-500">{formatCurrency(p.cost)}</span> },
+    { key: 'price', header: 'Precio', align: 'right', sortable: true, value: (p) => p.price, render: (p) => <span className="font-semibold">{formatCurrency(p.price)}</span> },
+    { key: 'stock', header: 'Stock', align: 'right', sortable: true, value: (p) => p.stock, render: (p) => <span className={p.stock <= 10 ? 'font-bold text-rose-600' : 'text-slate-700'}>{p.stock}</span> },
+  ];
+
   return (
     <AdminShell
       title="Inventario"
@@ -389,80 +417,23 @@ export default function InventoryPage() {
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
-                    <th className="px-6 py-3 text-left font-semibold">Producto</th>
-                    <th className="px-4 py-3 text-left font-semibold">Código</th>
-                    <th className="px-4 py-3 text-left font-semibold">Categoría</th>
-                    <th className="px-4 py-3 text-left font-semibold">Zona</th>
-                    <th className="px-4 py-3 text-right font-semibold">Costo</th>
-                    <th className="px-4 py-3 text-right font-semibold">Precio</th>
-                    <th className="px-4 py-3 text-right font-semibold">Stock</th>
-                    <th className="px-4 py-3 text-right font-semibold">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredProducts.map((p) => (
-                    <tr key={p.id} className="border-b border-slate-100 transition-colors hover:bg-slate-50">
-                      <td className="px-6 py-3">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100">
-                            {p.imageUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={p.imageUrl} alt={p.name} className="h-full w-full object-cover" />
-                            ) : (
-                              <span className="text-slate-400">📦</span>
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-medium text-slate-800">{p.name}</span>
-                              {p.type && p.type !== 'PRODUCT' && (
-                                <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-indigo-600">
-                                  {p.type === 'SERVICE' ? 'Servicio' : 'Combo'}
-                                </span>
-                              )}
-                            </div>
-                            {p.sku && <span className="font-mono text-[11px] text-slate-400">{p.sku}</span>}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-500">{p.barcode || '—'}</td>
-                      <td className="px-4 py-3">
-                        {p.category ? (
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{p.category.name}</span>
-                        ) : <span className="text-slate-400">—</span>}
-                      </td>
-                      <td className="px-4 py-3">
-                        {p.zone ? (
-                          <span className="rounded-md bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700">📍 {p.zone.name}</span>
-                        ) : <span className="text-slate-400">—</span>}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-slate-500">{formatCurrency(p.cost)}</td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatCurrency(p.price)}</td>
-                      <td className="px-4 py-3 text-right">
-                        <span className={p.stock <= 10 ? 'font-bold text-red-600' : 'text-slate-700'}>{p.stock}</span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex justify-end gap-2">
-                          <button onClick={() => openEditProduct(p)} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">Editar</button>
-                          <button onClick={() => deleteProduct(p)} className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50">Eliminar</button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {filteredProducts.length === 0 && (
-                    <tr><td colSpan={8} className="px-6 py-16 text-center text-slate-400">
-                      {loading ? 'Cargando…' : 'No hay productos que coincidan.'}
-                    </td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <DataTable
+            columns={productColumns}
+            rows={filteredProducts}
+            getRowId={(p) => p.id}
+            loading={loading}
+            noun="productos"
+            pageSize={25}
+            emptyIcon="📦"
+            emptyTitle="No hay productos que coincidan"
+            onRowClick={(p) => openEditProduct(p)}
+            rowActions={(p) => (
+              <div className="flex items-center justify-end gap-1">
+                <button onClick={() => openEditProduct(p)} title="Editar" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-indigo-600">✏️</button>
+                <button onClick={() => deleteProduct(p)} title="Eliminar" className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600">🗑️</button>
+              </div>
+            )}
+          />
         </section>
       )}
 

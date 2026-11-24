@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../../lib/auth-context';
 import { apiFetch } from '../../../lib/api';
-import { AdminShell, MetricCard, Card } from '../../../components/admin/AdminShell';
+import { AdminShell, Card } from '../../../components/admin/AdminShell';
+import { Stat, Button, Pill, SegmentedNav, DataTable, inputClass, type Column } from '../../../components/ui';
 import { RegisterInvoiceModal } from '../../../components/admin/RegisterInvoiceModal';
 
 interface Supplier {
@@ -20,9 +21,6 @@ interface InvoiceItem { id: string; rawName: string; quantity: number; unitCost:
 interface InvoiceDetail extends InvoiceRow { items: InvoiceItem[]; payments: Payment[]; dueDate: string | null; notes: string | null }
 interface Dashboard { totalPayable: string; overduePayable: string; activeSuppliers: number; recentInvoices: InvoiceRow[] }
 
-const STATUS_COLOR: Record<string, string> = {
-  PENDING: 'bg-amber-100 text-amber-700', PARTIAL: 'bg-blue-100 text-blue-700', PAID: 'bg-emerald-100 text-emerald-700',
-};
 const STATUS_LABEL: Record<string, string> = { PENDING: 'Pendiente', PARTIAL: 'Abonada', PAID: 'Saldada' };
 const money = (n: string | number) => `RD$ ${Number(n).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -113,124 +111,82 @@ export default function PurchasingPage() {
 
   const saldar = () => { if (selectedInvoice) setPayAmount(selectedInvoice.balance); };
 
+  const statusTone: Record<string, 'amber' | 'blue' | 'emerald'> = { PENDING: 'amber', PARTIAL: 'blue', PAID: 'emerald' };
+  const invoiceColumns: Column<InvoiceRow>[] = [
+    { key: 'invoiceNumber', header: 'Factura', sortable: true, value: (inv) => inv.invoiceNumber, render: (inv) => <span className="font-medium text-slate-800">{inv.invoiceNumber}{inv.ncf ? <span className="ml-1 text-xs text-slate-400">· {inv.ncf}</span> : ''}</span> },
+    { key: 'supplier', header: 'Proveedor', sortable: true, value: (inv) => inv.supplier.name, render: (inv) => inv.supplier.name },
+    { key: 'date', header: 'Fecha', sortable: true, value: (inv) => inv.date, render: (inv) => <span className="text-slate-500">{new Date(inv.date).toLocaleDateString('es-DO')}</span> },
+    { key: 'total', header: 'Total', align: 'right', sortable: true, value: (inv) => Number(inv.total), render: (inv) => money(inv.total) },
+    { key: 'balance', header: 'Saldo', align: 'right', sortable: true, value: (inv) => Number(inv.balance), render: (inv) => <span className={Number(inv.balance) > 0 ? 'font-semibold text-rose-600' : 'text-slate-400'}>{money(inv.balance)}</span> },
+    { key: 'status', header: 'Estado', value: (inv) => inv.status, render: (inv) => <Pill tone={statusTone[inv.status] ?? 'slate'}>{STATUS_LABEL[inv.status]}</Pill> },
+  ];
+  const supplierColumns: Column<Supplier>[] = [
+    { key: 'name', header: 'Proveedor', sortable: true, value: (s) => s.name, render: (s) => <span className="font-medium text-slate-800">{s.name}</span> },
+    { key: 'rnc', header: 'RNC', value: (s) => s.rnc ?? '', render: (s) => s.rnc || '—' },
+    { key: 'phone', header: 'Teléfono', value: (s) => s.phone ?? '', render: (s) => s.phone || '—' },
+    { key: 'balance', header: 'Saldo por pagar', align: 'right', sortable: true, value: (s) => Number(s.balance), render: (s) => <span className={Number(s.balance) > 0 ? 'font-semibold text-rose-600' : 'text-slate-400'}>{money(s.balance)}</span> },
+  ];
+
   return (
     <AdminShell title="Compras" subtitle="Proveedores, facturas y cuentas por pagar"
       actions={canManage && (
-        <button onClick={() => { if (suppliers.length) { setShowInvoiceModal(true); } else { setTab('suppliers'); setShowSupplierForm(true); } }}
-          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-500">
-          + Registrar factura
-        </button>
+        <Button onClick={() => { if (suppliers.length) { setShowInvoiceModal(true); } else { setTab('suppliers'); setShowSupplierForm(true); } }}>+ Registrar factura</Button>
       )}>
-      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
+      {error && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">{error}</div>}
 
       {/* Métricas */}
       <section className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-        <MetricCard label="Total por pagar" value={dash ? money(dash.totalPayable) : '—'} icon="💸" accent="text-rose-600" />
-        <MetricCard label="Vencido" value={dash ? money(dash.overduePayable) : '—'} icon="⏰" accent="text-amber-600" />
-        <MetricCard label="Proveedores activos" value={dash?.activeSuppliers ?? '—'} icon="🏭" />
+        <Stat label="Total por pagar" value={dash ? money(dash.totalPayable) : '—'} icon="💸" tone="rose" accent="text-rose-600" />
+        <Stat label="Vencido" value={dash ? money(dash.overduePayable) : '—'} icon="⏰" tone="amber" accent="text-amber-600" />
+        <Stat label="Proveedores activos" value={dash?.activeSuppliers ?? '—'} icon="🏭" tone="indigo" />
       </section>
 
-      {/* Tabs */}
-      <div className="flex gap-2 border-b border-slate-200">
-        {(['invoices', 'suppliers'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)}
-            className={`px-4 py-2 text-sm font-semibold ${tab === t ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500'}`}>
-            {t === 'invoices' ? 'Facturas' : 'Proveedores'}
-          </button>
-        ))}
-      </div>
+      <SegmentedNav layoutId="pur-tab" items={[{ key: 'invoices', label: 'Facturas' }, { key: 'suppliers', label: 'Proveedores' }]} active={tab} onChange={(k) => setTab(k as typeof tab)} />
 
       {tab === 'invoices' && (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar factura, NCF o proveedor…"
-              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-              <option value="ALL">Todas</option>
-              <option value="PENDING">Pendientes</option>
-              <option value="PARTIAL">Abonadas</option>
-              <option value="PAID">Saldadas</option>
-            </select>
-          </div>
-          <Card className="!p-0 overflow-hidden">
-            {invoices.length === 0 ? (
-              <p className="py-12 text-center text-slate-400">Sin facturas de compra todavía.</p>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs text-slate-500">
-                    <th className="px-4 py-3">Factura</th><th className="px-4 py-3">Proveedor</th>
-                    <th className="px-4 py-3">Fecha</th><th className="px-4 py-3 text-right">Total</th>
-                    <th className="px-4 py-3 text-right">Saldo</th><th className="px-4 py-3">Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {invoices.map((inv) => (
-                    <tr key={inv.id} onClick={() => openInvoice(inv.id)} className="cursor-pointer border-b border-slate-100 hover:bg-slate-50">
-                      <td className="px-4 py-3 font-medium text-slate-800">{inv.invoiceNumber}{inv.ncf ? <span className="ml-1 text-xs text-slate-400">· {inv.ncf}</span> : ''}</td>
-                      <td className="px-4 py-3 text-slate-600">{inv.supplier.name}</td>
-                      <td className="px-4 py-3 text-slate-500">{new Date(inv.date).toLocaleDateString('es-DO')}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">{money(inv.total)}</td>
-                      <td className="px-4 py-3 text-right tabular-nums font-semibold">{money(inv.balance)}</td>
-                      <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_COLOR[inv.status]}`}>{STATUS_LABEL[inv.status]}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Card>
-        </section>
+        <DataTable
+          columns={invoiceColumns}
+          rows={invoices}
+          getRowId={(inv) => inv.id}
+          noun="facturas"
+          emptyIcon="🧾"
+          emptyTitle="Sin facturas de compra todavía"
+          onRowClick={(inv) => openInvoice(inv.id)}
+          toolbar={
+            <>
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar factura, NCF o proveedor…" className={`${inputClass} min-w-56 flex-1`} />
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm shadow-sm">
+                <option value="ALL">Todas</option><option value="PENDING">Pendientes</option><option value="PARTIAL">Abonadas</option><option value="PAID">Saldadas</option>
+              </select>
+            </>
+          }
+        />
       )}
 
       {tab === 'suppliers' && (
         <section className="space-y-4">
-          {canManage && (
-            <div className="flex justify-end">
-              <button onClick={() => setShowSupplierForm((v) => !v)} className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">
-                {showSupplierForm ? 'Cerrar' : '+ Nuevo proveedor'}
-              </button>
-            </div>
-          )}
+          {canManage && <div className="flex justify-end"><Button variant={showSupplierForm ? 'ghost' : 'secondary'} onClick={() => setShowSupplierForm((v) => !v)}>{showSupplierForm ? 'Cerrar' : '+ Nuevo proveedor'}</Button></div>}
           {showSupplierForm && (
             <Card>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <input value={sName} onChange={(e) => setSName(e.target.value)} placeholder="Nombre / Razón social" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <input value={sRnc} onChange={(e) => setSRnc(e.target.value)} placeholder="RNC (opcional)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <input value={sPhone} onChange={(e) => setSPhone(e.target.value)} placeholder="Teléfono" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <input value={sEmail} onChange={(e) => setSEmail(e.target.value)} placeholder="Email" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <input value={sName} onChange={(e) => setSName(e.target.value)} placeholder="Nombre / Razón social" className={inputClass} />
+                <input value={sRnc} onChange={(e) => setSRnc(e.target.value)} placeholder="RNC (opcional)" className={inputClass} />
+                <input value={sPhone} onChange={(e) => setSPhone(e.target.value)} placeholder="Teléfono" className={inputClass} />
+                <input value={sEmail} onChange={(e) => setSEmail(e.target.value)} placeholder="Email" className={inputClass} />
               </div>
-              <div className="mt-3 flex justify-end">
-                <button onClick={createSupplier} disabled={busy} className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-bold text-white hover:bg-indigo-500 disabled:opacity-50">
-                  {busy ? 'Guardando…' : 'Crear proveedor'}
-                </button>
-              </div>
+              <div className="mt-3 flex justify-end"><Button onClick={createSupplier} disabled={busy}>{busy ? 'Guardando…' : 'Crear proveedor'}</Button></div>
             </Card>
           )}
-          <Card className="!p-0 overflow-hidden">
-            {suppliers.length === 0 ? (
-              <p className="py-12 text-center text-slate-400">Sin proveedores todavía.</p>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs text-slate-500">
-                    <th className="px-4 py-3">Proveedor</th><th className="px-4 py-3">RNC</th>
-                    <th className="px-4 py-3">Teléfono</th><th className="px-4 py-3 text-right">Saldo por pagar</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {suppliers.map((s) => (
-                    <tr key={s.id} onClick={() => setSelectedSupplier(s)} className="cursor-pointer border-b border-slate-100 hover:bg-slate-50">
-                      <td className="px-4 py-3 font-medium text-slate-800">{s.name}</td>
-                      <td className="px-4 py-3 text-slate-500">{s.rnc || '—'}</td>
-                      <td className="px-4 py-3 text-slate-500">{s.phone || '—'}</td>
-                      <td className={`px-4 py-3 text-right tabular-nums font-semibold ${Number(s.balance) > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{money(s.balance)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Card>
+          <DataTable
+            columns={supplierColumns}
+            rows={suppliers}
+            getRowId={(s) => s.id}
+            searchPlaceholder="Buscar proveedor…"
+            noun="proveedores"
+            emptyIcon="🏭"
+            emptyTitle="Sin proveedores todavía"
+            onRowClick={(s) => setSelectedSupplier(s)}
+          />
         </section>
       )}
 

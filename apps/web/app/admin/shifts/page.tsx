@@ -5,7 +5,8 @@ import { useAuth } from '../../../lib/auth-context';
 import { apiFetch, LicenseBlockedError } from '../../../lib/api';
 import { formatCurrency, formatDateTime } from '../../../lib/format';
 import { printDocument, escapeHtml } from '../../../lib/print';
-import { AdminShell, MetricCard, Card } from '../../../components/admin/AdminShell';
+import { AdminShell, Card } from '../../../components/admin/AdminShell';
+import { Stat, Pill, DataTable, type Column } from '../../../components/ui';
 
 interface CashMovement {
   id: string;
@@ -185,6 +186,20 @@ export default function ShiftsPage() {
     `);
   };
 
+  const sessionColumns: Column<ShiftSession>[] = [
+    { key: 'user', header: 'Cajero', sortable: true, value: (s) => s.user?.name ?? '', render: (s) => <span className="font-medium text-slate-700">{s.user?.name ?? '—'}</span> },
+    { key: 'openedAt', header: 'Apertura', sortable: true, value: (s) => s.openedAt, render: (s) => <span className="text-xs text-slate-500">{formatDateTime(s.openedAt)}</span> },
+    { key: 'closedAt', header: 'Cierre', value: (s) => s.closedAt ?? '', render: (s) => <span className="text-xs text-slate-500">{s.closedAt ? formatDateTime(s.closedAt) : '—'}</span> },
+    { key: 'base', header: 'Base', align: 'right', value: (s) => s.openingBalance, render: (s) => formatCurrency(s.openingBalance) },
+    { key: 'expected', header: 'Esperado', align: 'right', value: (s) => s.expectedClosingBalance ?? 0, render: (s) => s.expectedClosingBalance != null ? formatCurrency(s.expectedClosingBalance) : '—' },
+    { key: 'counted', header: 'Contado', align: 'right', value: (s) => s.actualClosingBalance ?? 0, render: (s) => {
+      if (s.actualClosingBalance == null) return '—';
+      const variance = (s.actualClosingBalance ?? 0) - (s.expectedClosingBalance ?? 0);
+      return <span className={s.status === 'CLOSED' && variance !== 0 ? (variance > 0 ? 'text-amber-600' : 'text-rose-600') : ''}>{formatCurrency(s.actualClosingBalance)}</span>;
+    } },
+    { key: 'status', header: 'Estado', value: (s) => s.status, render: (s) => <Pill tone={s.status === 'OPEN' ? 'emerald' : 'slate'}>{s.status === 'OPEN' ? 'Abierto' : 'Cerrado'}</Pill> },
+  ];
+
   return (
     <AdminShell
       title="Turnos & Caja"
@@ -295,64 +310,24 @@ export default function ShiftsPage() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <MetricCard label="Ingresos del Periodo" value={formatCurrency(summary?.periodIncome ?? 0)} accent="text-emerald-600" icon="⬆" />
-          <MetricCard label="Gastos / Retiros del Periodo" value={formatCurrency(summary?.periodExpenses ?? 0)} accent="text-red-600" icon="⬇" />
-          <MetricCard label="Diferencia Neta"
-            value={formatCurrency(summary?.netDifference ?? 0)}
-            accent={(summary?.netDifference ?? 0) >= 0 ? 'text-indigo-600' : 'text-red-600'} icon="Σ" />
+          <Stat label="Ingresos del periodo" value={formatCurrency(summary?.periodIncome ?? 0)} accent="text-emerald-600" icon="⬆️" tone="emerald" />
+          <Stat label="Gastos / retiros" value={formatCurrency(summary?.periodExpenses ?? 0)} accent="text-rose-600" icon="⬇️" tone="rose" />
+          <Stat label="Diferencia neta" value={formatCurrency(summary?.netDifference ?? 0)} accent={(summary?.netDifference ?? 0) >= 0 ? 'text-indigo-600' : 'text-rose-600'} icon="∑" tone="indigo" />
         </div>
 
         {/* Sessions table */}
-        <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-200 px-6 py-3">
-            <h4 className="text-sm font-bold text-slate-700">Turnos en el periodo</h4>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
-                  <th className="px-6 py-3 text-left font-semibold">Cajero</th>
-                  <th className="px-4 py-3 text-left font-semibold">Apertura</th>
-                  <th className="px-4 py-3 text-left font-semibold">Cierre</th>
-                  <th className="px-4 py-3 text-right font-semibold">Base</th>
-                  <th className="px-4 py-3 text-right font-semibold">Esperado</th>
-                  <th className="px-4 py-3 text-right font-semibold">Contado</th>
-                  <th className="px-4 py-3 text-center font-semibold">Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(summary?.sessions ?? []).map((s) => {
-                  const variance = (s.actualClosingBalance ?? 0) - (s.expectedClosingBalance ?? 0);
-                  return (
-                    <tr key={s.id} className="border-b border-slate-100 hover:bg-slate-50">
-                      <td className="px-6 py-3 font-medium text-slate-700">{s.user?.name ?? '—'}</td>
-                      <td className="px-4 py-3 text-xs text-slate-500">{formatDateTime(s.openedAt)}</td>
-                      <td className="px-4 py-3 text-xs text-slate-500">{s.closedAt ? formatDateTime(s.closedAt) : '—'}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">{formatCurrency(s.openingBalance)}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">{s.expectedClosingBalance != null ? formatCurrency(s.expectedClosingBalance) : '—'}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {s.actualClosingBalance != null ? (
-                          <span className={s.status === 'CLOSED' && variance !== 0 ? (variance > 0 ? 'text-amber-600' : 'text-red-600') : ''}>
-                            {formatCurrency(s.actualClosingBalance)}
-                          </span>
-                        ) : '—'}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                          s.status === 'OPEN' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-600'
-                        }`}>{s.status === 'OPEN' ? 'Abierto' : 'Cerrado'}</span>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {(summary?.sessions?.length ?? 0) === 0 && (
-                  <tr><td colSpan={7} className="px-6 py-12 text-center text-slate-400">
-                    {loading ? 'Cargando…' : 'No hay turnos en este periodo.'}
-                  </td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+        <div className="mt-6">
+          <h4 className="mb-3 text-sm font-bold text-slate-700">Turnos en el periodo</h4>
+          <DataTable
+            columns={sessionColumns}
+            rows={summary?.sessions ?? []}
+            getRowId={(s) => s.id}
+            loading={loading}
+            searchPlaceholder="Buscar por cajero…"
+            noun="turnos"
+            emptyIcon="💵"
+            emptyTitle="No hay turnos en este periodo"
+          />
         </div>
       </section>
 
