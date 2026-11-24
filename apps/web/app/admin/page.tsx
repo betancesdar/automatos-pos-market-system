@@ -8,8 +8,9 @@ import {
 import { useAuth } from '../../lib/auth-context';
 import { apiFetch, downloadFile, LicenseBlockedError } from '../../lib/api';
 import { formatCurrency } from '../../lib/format';
-import { AdminShell, MetricCard, Card } from '../../components/admin/AdminShell';
+import { AdminShell } from '../../components/admin/AdminShell';
 import { ReceiptPrinter } from '../../components/ReceiptPrinter';
+import { Stat, SoftCard, Button, Pill, DataTable, type Column } from '../../components/ui';
 
 interface FinancialSummary {
   totalSales: number;
@@ -96,35 +97,34 @@ export default function AdminDashboard() {
     }
   };
 
+  const ncfColumns: Column<NcfRecord>[] = [
+    { key: 'ncf', header: 'NCF', sortable: true, value: (r) => r.ncf, render: (r) => <span className="font-mono font-semibold text-indigo-600">{r.ncf}</span> },
+    { key: 'type', header: 'Tipo', value: (r) => r.ncfType, render: (r) => <Pill>{r.ncfType === 'CREDITO_FISCAL' ? 'B01' : r.ncfType === 'GUBERNAMENTAL' ? 'B15' : 'B02'}</Pill> },
+    { key: 'rnc', header: 'RNC Cliente', value: (r) => r.clientRnc ?? '', render: (r) => <span className="font-mono text-slate-500">{r.clientRnc || '—'}</span> },
+    { key: 'total', header: 'Total', align: 'right', sortable: true, value: (r) => r.total, render: (r) => <span className="font-semibold text-emerald-600">{formatCurrency(r.total)}</span> },
+    { key: 'itbis', header: 'ITBIS', align: 'right', value: (r) => r.itbis, render: (r) => <span className="text-amber-600">{formatCurrency(r.itbis)}</span> },
+    { key: 'date', header: 'Fecha', sortable: true, value: (r) => r.createdAt, render: (r) => <span className="text-xs text-slate-500">{new Date(r.createdAt).toLocaleString('es-DO')}</span> },
+  ];
+
   return (
     <AdminShell
       title="Resumen"
       subtitle="Vista general del negocio · hoy"
-      actions={
-        <button
-          onClick={fetchAll}
-          disabled={loading}
-          className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
-        >
-          {loading ? 'Cargando…' : '↻ Actualizar'}
-        </button>
-      }
+      actions={<Button variant="ghost" onClick={fetchAll} disabled={loading}>{loading ? 'Cargando…' : '↻ Actualizar'}</Button>}
     >
       <ReceiptPrinter />
 
       {/* KPIs */}
       <section>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-          <MetricCard label="Ingresos Brutos" value={formatCurrency(finance?.grossRevenue)} accent="text-emerald-600" icon="💰" />
-          <MetricCard label="Costos" value={formatCurrency(finance?.totalCost)} accent="text-red-600" icon="📉" />
-          <MetricCard label="Margen de Ganancia" value={`${finance?.grossMarginPercent ?? 0}%`} accent="text-indigo-600"
-            sub={`Ganancia: ${formatCurrency(finance?.netProfit)}`} icon="📈" />
-          <MetricCard label="ITBIS Colectado" value={formatCurrency(finance?.totalItbis)} accent="text-amber-600" sub="DGII · 18%" icon="🧾" />
+          <Stat label="Ingresos brutos" value={formatCurrency(finance?.grossRevenue)} accent="text-emerald-600" icon="💰" tone="emerald" />
+          <Stat label="Costos" value={formatCurrency(finance?.totalCost)} accent="text-rose-600" icon="📉" tone="rose" />
+          <Stat label="Margen de ganancia" value={`${finance?.grossMarginPercent ?? 0}%`} accent="text-indigo-600" sub={`Ganancia: ${formatCurrency(finance?.netProfit)}`} icon="📈" tone="indigo" />
+          <Stat label="ITBIS colectado" value={formatCurrency(finance?.totalItbis)} accent="text-amber-600" sub="DGII · 18%" icon="🧾" tone="amber" />
         </div>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <MetricCard label="Ventas del día" value={finance?.totalSales ?? '—'} icon="🛒" />
-          <MetricCard label="Ganancia Neta" value={formatCurrency(finance?.netProfit)}
-            accent={finance?.netProfit && finance.netProfit > 0 ? 'text-emerald-600' : 'text-red-600'} icon="✨" />
+          <Stat label="Ventas del día" value={finance?.totalSales ?? '—'} icon="🛒" />
+          <Stat label="Ganancia neta" value={formatCurrency(finance?.netProfit)} accent={finance?.netProfit && finance.netProfit > 0 ? 'text-emerald-600' : 'text-rose-600'} icon="✨" tone={finance?.netProfit && finance.netProfit > 0 ? 'emerald' : 'rose'} />
         </div>
       </section>
 
@@ -137,7 +137,7 @@ export default function AdminDashboard() {
           { href: '/admin/reports', label: 'Reportes', icon: '📈' },
         ].map((l) => (
           <button key={l.href} onClick={() => router.push(l.href)}
-            className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all hover:border-indigo-300 hover:shadow-md">
+            className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft transition-all hover:-translate-y-0.5 hover:shadow-float">
             <span className="text-2xl">{l.icon}</span>
             <span className="text-sm font-semibold text-slate-700">{l.label}</span>
           </button>
@@ -147,7 +147,7 @@ export default function AdminDashboard() {
       {/* Peak hours */}
       <section>
         <h3 className="mb-4 text-lg font-bold text-slate-900">Horas Pico de Ventas <span className="text-sm font-normal text-slate-400">· últimos 30 días</span></h3>
-        <Card>
+        <SoftCard>
           {peakHours.length === 0 ? (
             <p className="py-12 text-center text-slate-400">Sin datos de ventas todavía.</p>
           ) : (
@@ -161,12 +161,12 @@ export default function AdminDashboard() {
               </BarChart>
             </ResponsiveContainer>
           )}
-        </Card>
+        </SoftCard>
       </section>
 
       {/* Top products + low stock */}
       <section className="grid gap-6 lg:grid-cols-2">
-        <Card>
+        <SoftCard>
           <h3 className="mb-4 text-sm font-semibold text-slate-700">Top Productos por Unidades</h3>
           <ul className="space-y-3">
             {(topProducts?.byVolume ?? []).map((p, i) => (
@@ -184,9 +184,9 @@ export default function AdminDashboard() {
             ))}
             {(topProducts?.byVolume?.length ?? 0) === 0 && <p className="py-6 text-center text-slate-400">Sin datos.</p>}
           </ul>
-        </Card>
+        </SoftCard>
 
-        <Card>
+        <SoftCard>
           <h3 className="mb-4 text-sm font-semibold text-slate-700">Alertas de Stock Bajo ({lowStock?.products?.length ?? 0})</h3>
           <ul className="space-y-2">
             {(lowStock?.products ?? []).slice(0, 8).map((p) => (
@@ -200,7 +200,7 @@ export default function AdminDashboard() {
             ))}
             {(lowStock?.products?.length ?? 0) === 0 && <p className="py-6 text-center text-slate-400">Todo el inventario está saludable.</p>}
           </ul>
-        </Card>
+        </SoftCard>
       </section>
 
       {/* Fiscal / NCF */}
@@ -208,51 +208,19 @@ export default function AdminDashboard() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-bold text-slate-900">Registro NCF <span className="text-sm font-normal text-slate-400">· comprobantes fiscales</span></h3>
           <div className="flex gap-2">
-            <button onClick={() => handleExport607('csv')} disabled={exporting}
-              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium shadow-sm hover:bg-slate-50 disabled:opacity-50">
-              Formato 607 (CSV)
-            </button>
-            <button onClick={() => handleExport607('json')} disabled={exporting}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50">
-              Formato 607 (JSON)
-            </button>
+            <Button variant="ghost" size="sm" onClick={() => handleExport607('csv')} disabled={exporting}>607 (CSV)</Button>
+            <Button size="sm" onClick={() => handleExport607('json')} disabled={exporting}>607 (JSON)</Button>
           </div>
         </div>
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
-                  <th className="px-6 py-3 text-left font-semibold">NCF</th>
-                  <th className="px-4 py-3 text-left font-semibold">Tipo</th>
-                  <th className="px-4 py-3 text-left font-semibold">RNC Cliente</th>
-                  <th className="px-4 py-3 text-right font-semibold">Total</th>
-                  <th className="px-4 py-3 text-right font-semibold">ITBIS</th>
-                  <th className="px-6 py-3 text-left font-semibold">Fecha</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ncfLog.map((r) => (
-                  <tr key={r.id} className="border-b border-slate-100 hover:bg-slate-50">
-                    <td className="px-6 py-3 font-mono font-semibold text-indigo-600">{r.ncf}</td>
-                    <td className="px-4 py-3">
-                      <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold">
-                        {r.ncfType === 'CREDITO_FISCAL' ? 'B01' : r.ncfType === 'GUBERNAMENTAL' ? 'B15' : 'B02'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-slate-500">{r.clientRnc || '—'}</td>
-                    <td className="px-4 py-3 text-right font-semibold text-emerald-600">{formatCurrency(r.total)}</td>
-                    <td className="px-4 py-3 text-right text-amber-600">{formatCurrency(r.itbis)}</td>
-                    <td className="px-6 py-3 text-xs text-slate-500">{new Date(r.createdAt).toLocaleString('es-DO')}</td>
-                  </tr>
-                ))}
-                {ncfLog.length === 0 && (
-                  <tr><td colSpan={6} className="px-6 py-16 text-center text-slate-400">No hay comprobantes emitidos.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <DataTable
+          columns={ncfColumns}
+          rows={ncfLog}
+          getRowId={(r) => r.id}
+          searchPlaceholder="Buscar NCF o RNC…"
+          noun="comprobantes"
+          emptyIcon="🧾"
+          emptyTitle="No hay comprobantes emitidos"
+        />
       </section>
     </AdminShell>
   );
