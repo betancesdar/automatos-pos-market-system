@@ -24,6 +24,7 @@ import { CreditModule } from './modules/credit/credit.module';
 import { ZonesModule } from './modules/zones/zones.module';
 import { PurchasingModule } from './modules/purchasing/purchasing.module';
 import { AiAssistantModule } from './modules/ai-assistant/ai-assistant.module';
+import { TemplatesModule } from './modules/templates/templates.module';
 import { AuditModule } from './common/audit.module';
 import { TenantLicenseMiddleware } from './common/tenant-license.middleware';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -56,6 +57,7 @@ import { JwtAuthGuard, PermissionsGuard } from './common/auth.guard';
     ZonesModule,
     PurchasingModule,
     AiAssistantModule,
+    TemplatesModule,
     AuditModule,
   ],
   controllers: [AppController],

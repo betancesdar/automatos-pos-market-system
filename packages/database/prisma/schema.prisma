@@ -66,6 +66,7 @@ model Tenant {
   accounts          Account[]
   journalEntries    JournalEntry[]
   accountMappings   AccountMapping[]
+  documentTemplates DocumentTemplate[]
 }
 
 model User {
@@ -935,4 +936,23 @@ model AccountMapping {
   accountId String
 
   @@unique([tenantId, role])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Plantillas de impresión (Fase 9): el comercio personaliza el formato de sus
+// documentos (factura, cotización, orden de compra, nota de crédito). La config
+// (tipografía, colores, qué mostrar, términos, pie) vive en JSON.
+// ─────────────────────────────────────────────────────────────────────────────
+model DocumentTemplate {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  docType   String // FACTURA | COTIZACION | ORDEN_COMPRA | NOTA_CREDITO
+  isDefault Boolean  @default(false)
+  config    Json // { font, fontSize, colors, header, items, totalInWords, footer, ... }
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, docType])
 }

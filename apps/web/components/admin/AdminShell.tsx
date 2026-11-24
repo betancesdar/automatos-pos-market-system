@@ -162,12 +162,12 @@ export function AdminShell({
       {compact ? (
         // Colapsado: solo el logo, clickeable para expandir (sin ícono extra).
         <button onClick={onToggle} title="Expandir menú" className="rounded-xl p-0.5 transition-colors hover:bg-slate-100">
-          <BrandLogo className="h-10 w-10" priority />
+          <BrandLogo className="h-12 w-12" priority />
         </button>
       ) : (
         <>
-          <BrandLogo className="h-10 w-10" priority />
-          <h1 className="flex-1 truncate text-base font-bold tracking-tight text-slate-900">Automatos</h1>
+          <BrandLogo className="h-14 w-14" priority />
+          <h1 className="flex-1 truncate text-lg font-bold tracking-tight text-slate-900">Automatos</h1>
           {onToggle && (
             <button onClick={onToggle} title="Colapsar menú" className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600">
               <PanelIcon collapsed={false} />

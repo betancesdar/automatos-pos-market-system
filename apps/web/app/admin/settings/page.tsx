@@ -7,8 +7,9 @@ import { TenantSettingsPanel } from '../../../components/admin/TenantSettingsPan
 import { ReceiptSettingsPanel } from '../../../components/admin/ReceiptSettingsPanel';
 import { EmployeesPanel } from '../../../components/admin/EmployeesPanel';
 import { RolesPanel } from '../../../components/admin/RolesPanel';
+import { TemplatesPanel } from '../../../components/admin/TemplatesPanel';
 
-type SettingsTab = 'general' | 'receipt' | 'users' | 'roles';
+type SettingsTab = 'general' | 'receipt' | 'templates' | 'users' | 'roles';
 
 export default function SettingsPage() {
   const { user, can } = useAuth();
@@ -18,6 +19,7 @@ export default function SettingsPage() {
   const TABS: { id: SettingsTab; label: string; icon: string }[] = [
     { id: 'general', label: 'General', icon: '🏪' },
     { id: 'receipt', label: 'Recibos / Impresora', icon: '🧾' },
+    { id: 'templates', label: 'Plantillas', icon: '📄' },
     { id: 'users', label: 'Usuarios', icon: '👥' },
     ...(can('roles.manage') ? [{ id: 'roles' as SettingsTab, label: 'Roles y permisos', icon: '🔐' }] : []),
   ];
@@ -51,6 +53,8 @@ export default function SettingsPage() {
           <ReceiptSettingsPanel tenantId={tenantId} />
         </section>
       )}
+
+      {tab === 'templates' && <TemplatesPanel tenantId={tenantId} />}
 
       {tab === 'users' && (
         <section>
