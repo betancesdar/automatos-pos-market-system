@@ -169,6 +169,39 @@ export function EmptyState({ icon = '📭', title, hint }: { icon?: string; titl
   );
 }
 
+/** KPI estilo Alegra: título, valor grande y sub-desglose con barras de acento. */
+export function KpiCard({
+  title,
+  value,
+  breakdown,
+}: {
+  title: string;
+  value: string | number;
+  breakdown?: { label: string; value: string | number; tone?: 'emerald' | 'rose' | 'amber' | 'indigo'; note?: string }[];
+}) {
+  const bar: Record<string, string> = { emerald: 'bg-emerald-500', rose: 'bg-rose-500', amber: 'bg-amber-500', indigo: 'bg-indigo-500' };
+  return (
+    <SoftCard hover className="flex flex-col gap-3">
+      <p className="text-sm font-medium text-slate-500 underline-offset-2">{title}</p>
+      <p className="text-2xl font-semibold tabular-nums text-slate-900">{value}</p>
+      {breakdown && breakdown.length > 0 && (
+        <div className="mt-1 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
+          {breakdown.map((b, i) => (
+            <div key={i} className="flex items-stretch gap-2">
+              <span className={`w-1 shrink-0 rounded-full ${bar[b.tone ?? 'indigo']}`} />
+              <div className="min-w-0">
+                <p className="text-xs text-slate-400">{b.label}</p>
+                <p className="text-sm font-semibold tabular-nums text-slate-700">{b.value}</p>
+                {b.note && <p className="text-[11px] text-slate-400">{b.note}</p>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </SoftCard>
+  );
+}
+
 export function Pill({ children, tone = 'slate' }: { children: ReactNode; tone?: 'slate' | 'emerald' | 'amber' | 'rose' | 'indigo' | 'blue' }) {
   const tones: Record<string, string> = {
     slate: 'bg-slate-100 text-slate-600',
