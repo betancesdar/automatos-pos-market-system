@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../../lib/auth-context';
 import { apiFetch } from '../../../lib/api';
 import { AdminShell } from '../../../components/admin/AdminShell';
+import { Stat, Button, Drawer, Field, inputClass, Pill, DataTable, type Column } from '../../../components/ui';
 
 interface Installment { id: string; number: number; dueDate: string; amount: string; paidAmount: string; status: string; }
 interface Payment { id: string; amount: string; method: string; isDownPayment: boolean; note: string | null; createdAt: string; }
@@ -18,14 +19,10 @@ interface CreditSale {
 interface CustomerOpt { id: string; name: string }
 interface ProductOpt { id: string; name: string; price: number }
 
-const STATUS_COLOR: Record<string, string> = {
-  OPEN: 'bg-blue-100 text-blue-700', OVERDUE: 'bg-red-100 text-red-700',
-  PAID: 'bg-emerald-100 text-emerald-700', CANCELLED: 'bg-slate-100 text-slate-600',
-};
+const STATUS_TONE: Record<string, 'blue' | 'rose' | 'emerald' | 'slate'> = { OPEN: 'blue', OVERDUE: 'rose', PAID: 'emerald', CANCELLED: 'slate' };
 const STATUS_LABEL: Record<string, string> = { OPEN: 'Al día', OVERDUE: 'En mora', PAID: 'Saldado', CANCELLED: 'Cancelado' };
-const INST_COLOR: Record<string, string> = {
-  PENDING: 'text-slate-500', PARTIAL: 'text-amber-600', PAID: 'text-emerald-600', OVERDUE: 'text-red-600',
-};
+const INST_COLOR: Record<string, string> = { PENDING: 'text-slate-500', PARTIAL: 'text-amber-600', PAID: 'text-emerald-600', OVERDUE: 'text-rose-600' };
+const money = (n: string | number) => `RD$ ${Number(n).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function CreditPage() {
   const { user, can } = useAuth();
@@ -33,13 +30,10 @@ export default function CreditPage() {
   const [dash, setDash] = useState<{ porCobrar: number; vencido: number; cuentas: Record<string, number> } | null>(null);
   const [list, setList] = useState<CreditSale[]>([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
   const [selected, setSelected] = useState<CreditSale | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   // nueva venta a crédito
   const [showForm, setShowForm] = useState(false);
@@ -55,32 +49,25 @@ export default function CreditPage() {
   const [firstDue, setFirstDue] = useState('');
   const [lateFee, setLateFee] = useState('0');
 
-  // abono
+  // abono / mora
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('CASH');
   const [moraInput, setMoraInput] = useState('');
 
   const loadList = useCallback(async () => {
+    setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '20' });
+      const params = new URLSearchParams({ limit: '500' });
       if (statusFilter !== 'ALL') params.set('status', statusFilter);
-      if (search.trim()) params.set('search', search.trim());
       const [d, l] = await Promise.all([
         apiFetch<typeof dash>('/credit/dashboard', tenantId),
-        apiFetch<{ rows: CreditSale[]; total: number; pages: number }>(`/credit?${params.toString()}`, tenantId),
+        apiFetch<{ rows: CreditSale[] }>(`/credit?${params.toString()}`, tenantId),
       ]);
-      setDash(d); setList(l.rows); setTotalCount(l.total); setPages(l.pages);
+      setDash(d); setList(l.rows);
     } catch (e) { setError(e instanceof Error ? e.message : 'Error'); }
-  }, [tenantId, statusFilter, search, page]);
-
-  // Reiniciar a la página 1 al cambiar filtro o búsqueda.
-  useEffect(() => { setPage(1); }, [statusFilter, search]);
-
-  // Debounce de la búsqueda para no golpear en cada tecla.
-  useEffect(() => {
-    const t = setTimeout(() => { loadList(); }, 300);
-    return () => clearTimeout(t);
-  }, [loadList]);
+    finally { setLoading(false); }
+  }, [tenantId, statusFilter]);
+  useEffect(() => { loadList(); }, [loadList]);
 
   const openForm = async () => {
     setShowForm(true);
@@ -94,19 +81,12 @@ export default function CreditPage() {
   };
 
   const openDetail = async (id: string) => {
-    try {
-      const c = await apiFetch<CreditSale>(`/credit/${id}`, tenantId);
-      setSelected(c); setPayAmount(''); setMoraInput(Number(c.lateFeePercent).toString());
-    }
+    try { const c = await apiFetch<CreditSale>(`/credit/${id}`, tenantId); setSelected(c); setPayAmount(''); setMoraInput(Number(c.lateFeePercent).toString()); }
     catch (e) { setError(e instanceof Error ? e.message : 'Error'); }
   };
 
   const addProduct = (p: ProductOpt) => {
-    setItems((prev) => {
-      const ex = prev.find((i) => i.productId === p.id);
-      if (ex) return prev.map((i) => i.productId === p.id ? { ...i, quantity: i.quantity + 1 } : i);
-      return [...prev, { productId: p.id, name: p.name, quantity: 1, unitPrice: p.price }];
-    });
+    setItems((prev) => { const ex = prev.find((i) => i.productId === p.id); if (ex) return prev.map((i) => i.productId === p.id ? { ...i, quantity: i.quantity + 1 } : i); return [...prev, { productId: p.id, name: p.name, quantity: 1, unitPrice: p.price }]; });
     setPSearch('');
   };
   const total = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
@@ -114,21 +94,8 @@ export default function CreditPage() {
   const createCredit = async () => {
     setBusy(true); setError('');
     try {
-      await apiFetch('/credit/checkout', tenantId, {
-        method: 'POST',
-        body: JSON.stringify({
-          customerId: fCustomer,
-          items: items.map((i) => ({ productId: i.productId, quantity: i.quantity, unitPrice: i.unitPrice })),
-          downPayment: parseFloat(down) || 0,
-          installmentsCount: parseInt(count, 10) || 1,
-          frequency: freq,
-          intervalDays: freq === 'CUSTOM' ? parseInt(intervalDays, 10) || 1 : undefined,
-          firstDueDate: firstDue,
-          lateFeePercent: parseFloat(lateFee) || 0,
-        }),
-      });
-      setShowForm(false); setItems([]); setFCustomer(''); setDown('0'); setFirstDue('');
-      loadList();
+      await apiFetch('/credit/checkout', tenantId, { method: 'POST', body: JSON.stringify({ customerId: fCustomer, items: items.map((i) => ({ productId: i.productId, quantity: i.quantity, unitPrice: i.unitPrice })), downPayment: parseFloat(down) || 0, installmentsCount: parseInt(count, 10) || 1, frequency: freq, intervalDays: freq === 'CUSTOM' ? parseInt(intervalDays, 10) || 1 : undefined, firstDueDate: firstDue, lateFeePercent: parseFloat(lateFee) || 0 }) });
+      setShowForm(false); setItems([]); setFCustomer(''); setDown('0'); setFirstDue(''); loadList();
     } catch (e) { setError(e instanceof Error ? e.message : 'Error creando venta a crédito'); }
     finally { setBusy(false); }
   };
@@ -138,34 +105,24 @@ export default function CreditPage() {
     const amount = amountOverride ?? (parseFloat(payAmount) || 0);
     if (amount <= 0) return;
     setBusy(true); setError('');
-    try {
-      const updated = await apiFetch<CreditSale>(`/credit/${selected.id}/payments`, tenantId, {
-        method: 'POST', body: JSON.stringify({ amount, method: payMethod }),
-      });
-      setSelected(updated); setPayAmount(''); loadList();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Error registrando abono'); }
+    try { const updated = await apiFetch<CreditSale>(`/credit/${selected.id}/payments`, tenantId, { method: 'POST', body: JSON.stringify({ amount, method: payMethod }) }); setSelected(updated); setPayAmount(''); loadList(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Error registrando abono'); }
     finally { setBusy(false); }
   };
 
-  /** Salda el crédito completo: abona el balance pendiente de una vez. */
   const settleAll = async () => {
     if (!selected) return;
     const balance = Number(selected.balance);
     if (balance <= 0) return;
-    if (!confirm(`¿Saldar la cuenta completa de ${selected.customer?.name}?\nSe registrará un pago de RD$ ${balance.toFixed(2)} (${payMethod === 'CASH' ? 'Efectivo' : payMethod === 'CARD' ? 'Tarjeta' : 'Transferencia'}).`)) return;
+    if (!confirm(`¿Saldar la cuenta completa de ${selected.customer?.name}?\nSe registrará un pago de ${money(balance)}.`)) return;
     await registerPayment(balance);
   };
 
-  /** Ajusta o condona la mora (recargo por atraso) de este crédito. */
   const saveMora = async (value: number) => {
     if (!selected) return;
     setBusy(true); setError('');
-    try {
-      const updated = await apiFetch<CreditSale>(`/credit/${selected.id}/late-fee`, tenantId, {
-        method: 'PATCH', body: JSON.stringify({ lateFeePercent: value }),
-      });
-      setSelected(updated); setMoraInput(Number(updated.lateFeePercent).toString()); loadList();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Error actualizando la mora'); }
+    try { const updated = await apiFetch<CreditSale>(`/credit/${selected.id}/late-fee`, tenantId, { method: 'PATCH', body: JSON.stringify({ lateFeePercent: value }) }); setSelected(updated); setMoraInput(Number(updated.lateFeePercent).toString()); loadList(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Error actualizando la mora'); }
     finally { setBusy(false); }
   };
 
@@ -176,254 +133,174 @@ export default function CreditPage() {
     if (!w) return;
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pagaré ${n.number}</title>
       <style>body{font-family:'Times New Roman',serif;padding:48px;color:#1a1a1a;line-height:1.8;max-width:720px;margin:auto}
-      h1{text-align:center;font-size:20px;letter-spacing:2px}.n{text-align:right;color:#555}.amt{font-size:18px;font-weight:bold;text-align:center;margin:24px 0}
-      .sign{margin-top:72px;display:flex;justify-content:space-between}.sign div{border-top:1px solid #000;width:40%;text-align:center;padding-top:6px}</style></head><body>
-      <h1>PAGARÉ NOTARIAL</h1>
-      <p class="n">No. ${n.number}</p>
-      <p class="amt">RD$ ${Number(n.amount).toFixed(2)}<br><small>(${n.amountInWords})</small></p>
-      <p>${n.legalText}</p>
-      <div class="sign"><div>Deudor<br>${n.debtorSnapshot.name ?? ''}</div><div>Acreedor</div></div>
+      h1{text-align:center;font-size:20px;letter-spacing:2px}.n{text-align:right;color:#555}.amt{font-size:18px;font-weight:bold;text-align:center;margin:24px 0}</style></head><body>
+      <p class="n">Pagaré No. ${n.number}</p><h1>PAGARÉ</h1><div class="amt">${money(n.amount)}</div>
+      <p>${n.legalText}</p><p style="margin-top:48px">_______________________________<br>${n.debtorSnapshot?.name ?? ''}</p>
       <script>window.print()</script></body></html>`);
     w.document.close();
   };
 
-  const filteredProducts = pSearch.trim() ? products.filter((p) => p.name.toLowerCase().includes(pSearch.toLowerCase())).slice(0, 6) : [];
+  const filteredProducts = pSearch.trim() ? products.filter((p) => p.name.toLowerCase().includes(pSearch.trim().toLowerCase())).slice(0, 6) : [];
+
+  const columns: Column<CreditSale>[] = [
+    { key: 'client', header: 'Cliente', sortable: true, value: (c) => c.customer?.name ?? '', render: (c) => <span className="font-medium text-slate-800">{c.customer?.name ?? '—'}</span> },
+    { key: 'factura', header: 'Factura', value: (c) => c.sale?.invoiceNumber ?? '', render: (c) => <span className="font-mono text-xs text-slate-500">{c.sale?.invoiceNumber ?? '—'}</span> },
+    { key: 'status', header: 'Estado', value: (c) => c.status, render: (c) => <Pill tone={STATUS_TONE[c.status] ?? 'slate'}>{STATUS_LABEL[c.status]}</Pill> },
+    { key: 'financed', header: 'Financiado', align: 'right', value: (c) => Number(c.financedAmount), render: (c) => money(c.financedAmount) },
+    { key: 'balance', header: 'Balance', align: 'right', sortable: true, value: (c) => Number(c.balance), render: (c) => <span className={Number(c.balance) > 0 ? 'font-semibold text-rose-600' : 'text-slate-400'}>{money(c.balance)}</span> },
+  ];
+
+  const toolbar = (
+    <div className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+      {['ALL', 'OPEN', 'OVERDUE', 'PAID'].map((s) => (
+        <button key={s} onClick={() => setStatusFilter(s)} className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${statusFilter === s ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>
+          {s === 'ALL' ? 'Todas' : STATUS_LABEL[s]}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
-    <AdminShell title="Crédito / Cuentas por cobrar" subtitle="Ventas a crédito, cuotas, abonos y pagarés notariales">
-      {error && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>}
+    <AdminShell
+      title="Crédito & Cuentas por cobrar"
+      subtitle="Ventas a crédito, cuotas, abonos y mora"
+      actions={can('credit.sell') ? <Button onClick={openForm}>+ Nueva venta a crédito</Button> : undefined}
+    >
+      {error && <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">{error}</div>}
 
-      <div className="mb-4 grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-slate-500">Total por cobrar</p>
-          <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900">RD$ {(dash?.porCobrar ?? 0).toFixed(2)}</p>
-        </div>
-        <div className="rounded-xl border border-red-200 bg-red-50 p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-red-500">En mora</p>
-          <p className="mt-1 text-3xl font-bold tabular-nums text-red-700">RD$ {(dash?.vencido ?? 0).toFixed(2)}</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase text-slate-500">Cuentas activas</p>
-          <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900">{(dash?.cuentas?.OPEN ?? 0) + (dash?.cuentas?.OVERDUE ?? 0)}</p>
-        </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Stat label="Total por cobrar" value={money(dash?.porCobrar ?? 0)} icon="💳" tone="indigo" />
+        <Stat label="En mora" value={money(dash?.vencido ?? 0)} icon="⏰" tone="rose" accent="text-rose-600" />
+        <Stat label="Cuentas activas" value={(dash?.cuentas?.OPEN ?? 0) + (dash?.cuentas?.OVERDUE ?? 0)} icon="📋" />
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1">
-          {['ALL', 'OPEN', 'OVERDUE', 'PAID'].map((s) => (
-            <button key={s} onClick={() => setStatusFilter(s)}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold ${statusFilter === s ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>
-              {s === 'ALL' ? 'Todas' : STATUS_LABEL[s]}
-            </button>
-          ))}
-        </div>
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar por nombre, documento o teléfono…"
-          className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-4 py-2 text-sm outline-none focus:border-indigo-500"
-        />
-        {can('credit.sell') && (
-          <button onClick={openForm} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500">
-            + Nueva venta a crédito
-          </button>
-        )}
-      </div>
+      <DataTable
+        columns={columns}
+        rows={list}
+        getRowId={(c) => c.id}
+        loading={loading}
+        searchPlaceholder="Buscar por cliente…"
+        searchKeys={(c) => `${c.customer?.docNumber ?? ''} ${c.customer?.phone ?? ''} ${c.sale?.invoiceNumber ?? ''}`}
+        noun="cuentas"
+        emptyIcon="💳"
+        emptyTitle="Sin cuentas por cobrar"
+        toolbar={toolbar}
+        onRowClick={(c) => openDetail(c.id)}
+        rowActions={(c) => <button onClick={() => openDetail(c.id)} className="rounded-lg px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50">Ver →</button>}
+      />
 
-      {showForm && (
-        <div className="mb-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="mb-3 text-xs text-amber-700">Requiere una caja abierta a tu nombre (el inicial entra a caja).</p>
-          <div className="grid gap-3 md:grid-cols-4">
-            <div className="md:col-span-2">
-              <label className="mb-1 block text-sm font-medium text-slate-700">Cliente</label>
-              <select value={fCustomer} onChange={(e) => setFCustomer(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                <option value="">— Selecciona —</option>
-                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700"># Cuotas</label>
-              <input type="number" min={1} value={count} onChange={(e) => setCount(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700">Frecuencia</label>
-              <select value={freq} onChange={(e) => setFreq(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                <option value="DAILY">Diaria</option>
-                <option value="WEEKLY">Semanal</option>
-                <option value="BIWEEKLY">Quincenal</option>
-                <option value="MONTHLY">Mensual</option>
-                <option value="CUSTOM">Cada X días…</option>
-              </select>
-            </div>
-            {freq === 'CUSTOM' && (
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">Cada cuántos días</label>
-                <input type="number" min={1} value={intervalDays} onChange={(e) => setIntervalDays(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              </div>
-            )}
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700">Inicial (RD$)</label>
-              <input type="number" value={down} onChange={(e) => setDown(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700">1ra cuota</label>
-              <input type="date" value={firstDue} onChange={(e) => setFirstDue(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-slate-700">Mora (%)</label>
-              <input type="number" value={lateFee} onChange={(e) => setLateFee(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-          </div>
+      {/* Drawer: detalle de la cuenta */}
+      <Drawer open={!!selected} onClose={() => setSelected(null)} title={selected?.customer?.name ?? 'Cuenta'} description={selected ? `${selected.sale?.invoiceNumber ?? ''} · Balance ${money(selected.balance)}` : ''}>
+        {selected && (
+          <div className="space-y-4">
+            <div className="flex justify-end"><Button variant="ghost" size="sm" onClick={() => printNote(selected)} disabled={!selected.promissoryNote}>🖨 Pagaré</Button></div>
 
-          <div className="relative mt-4">
-            <input value={pSearch} onChange={(e) => setPSearch(e.target.value)} placeholder="Buscar producto…" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            {filteredProducts.length > 0 && (
-              <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
-                {filteredProducts.map((p) => (
-                  <button key={p.id} onClick={() => addProduct(p)} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-indigo-50">
-                    <span>{p.name}</span><span className="text-slate-500">RD$ {p.price.toFixed(2)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          {items.length > 0 && (
-            <table className="mt-3 w-full text-sm">
-              <tbody>
-                {items.map((i) => (
-                  <tr key={i.productId} className="border-t border-slate-100">
-                    <td className="py-2">{i.name}</td>
-                    <td className="text-right"><input type="number" min={1} value={i.quantity} onChange={(e) => setItems((prev) => prev.map((x) => x.productId === i.productId ? { ...x, quantity: Math.max(1, parseInt(e.target.value, 10) || 1) } : x))} className="w-16 rounded border border-slate-300 px-2 py-1 text-right" /></td>
-                    <td className="text-right tabular-nums">RD$ {(i.quantity * i.unitPrice).toFixed(2)}</td>
-                    <td className="pl-2 text-right"><button onClick={() => setItems((prev) => prev.filter((x) => x.productId !== i.productId))} className="text-red-500">✕</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          <div className="mt-4 flex items-center justify-between">
-            <div className="text-right"><span className="text-sm text-slate-500">Total: </span><span className="text-xl font-bold tabular-nums">RD$ {total.toFixed(2)}</span>
-              <span className="ml-3 text-sm text-slate-500">Financiado: </span><span className="font-bold tabular-nums text-indigo-700">RD$ {Math.max(0, total - (parseFloat(down) || 0)).toFixed(2)}</span>
-            </div>
-            <div className="flex gap-3">
-              <button onClick={() => setShowForm(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600">Cancelar</button>
-              <button onClick={createCredit} disabled={busy || !fCustomer || items.length === 0 || !firstDue}
-                className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
-                {busy ? 'Procesando…' : 'Crear venta a crédito'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-5">
-        <div className="lg:col-span-3 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-          <table className="w-full text-sm">
-            <thead><tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
-              <th className="px-4 py-3 text-left font-semibold">Cliente</th>
-              <th className="px-4 py-3 text-left font-semibold">Estado</th>
-              <th className="px-4 py-3 text-right font-semibold">Balance</th>
-              <th className="px-4 py-3 text-right font-semibold"></th>
-            </tr></thead>
-            <tbody>
-              {list.length === 0 && <tr><td colSpan={4} className="px-4 py-10 text-center text-slate-400">Sin cuentas por cobrar.</td></tr>}
-              {list.map((c) => (
-                <tr key={c.id} className={`cursor-pointer border-b border-slate-100 hover:bg-slate-50 ${selected?.id === c.id ? 'bg-indigo-50' : ''}`} onClick={() => openDetail(c.id)}>
-                  <td className="px-4 py-3 font-medium text-slate-900">{c.customer?.name}</td>
-                  <td className="px-4 py-3"><span className={`rounded px-2 py-0.5 text-xs font-semibold ${STATUS_COLOR[c.status]}`}>{STATUS_LABEL[c.status]}</span></td>
-                  <td className="px-4 py-3 text-right tabular-nums font-semibold">RD$ {Number(c.balance).toFixed(2)}</td>
-                  <td className="px-4 py-3 text-right text-indigo-600">Ver →</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {pages > 1 && (
-            <div className="flex items-center justify-between border-t border-slate-200 px-4 py-2 text-sm">
-              <span className="text-slate-500">{totalCount} cuenta(s) · pág. {page} de {pages}</span>
-              <div className="flex gap-2">
-                <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}
-                  className="rounded-lg border border-slate-300 px-3 py-1 font-medium text-slate-600 disabled:opacity-40">← Anterior</button>
-                <button onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page >= pages}
-                  className="rounded-lg border border-slate-300 px-3 py-1 font-medium text-slate-600 disabled:opacity-40">Siguiente →</button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="lg:col-span-2">
-          {!selected && <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-400">Selecciona una cuenta para ver cuotas y registrar abonos.</div>}
-          {selected && (
-            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="mb-3 flex items-start justify-between">
-                <div>
-                  <p className="font-bold text-slate-900">{selected.customer?.name}</p>
-                  <p className="text-xs text-slate-500">{selected.sale?.invoiceNumber} · Balance RD$ {Number(selected.balance).toFixed(2)}</p>
-                </div>
-                <button onClick={() => printNote(selected)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">🖨 Pagaré</button>
-              </div>
-
-              <table className="mb-3 w-full text-xs">
-                <thead><tr className="text-left text-slate-400"><th className="py-1">Cuota</th><th>Vence</th><th className="text-right">Monto</th><th className="text-right">Pagado</th></tr></thead>
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50/60"><tr className="text-left text-slate-400"><th className="px-3 py-2">Cuota</th><th className="px-3 py-2">Vence</th><th className="px-3 py-2 text-right">Monto</th><th className="px-3 py-2 text-right">Pagado</th></tr></thead>
                 <tbody>
                   {selected.installments.map((i) => (
                     <tr key={i.id} className="border-t border-slate-100">
-                      <td className="py-1.5 font-semibold">#{i.number}</td>
-                      <td className={INST_COLOR[i.status]}>{new Date(i.dueDate).toLocaleDateString('es-DO')}</td>
-                      <td className="text-right tabular-nums">{Number(i.amount).toFixed(2)}</td>
-                      <td className={`text-right tabular-nums ${INST_COLOR[i.status]}`}>{Number(i.paidAmount).toFixed(2)}</td>
+                      <td className="px-3 py-1.5 font-semibold">#{i.number}</td>
+                      <td className={`px-3 py-1.5 ${INST_COLOR[i.status]}`}>{new Date(i.dueDate).toLocaleDateString('es-DO')}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{Number(i.amount).toFixed(2)}</td>
+                      <td className={`px-3 py-1.5 text-right tabular-nums ${INST_COLOR[i.status]}`}>{Number(i.paidAmount).toFixed(2)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
 
-              {selected.status !== 'PAID' && selected.status !== 'CANCELLED' && can('credit.payment') && (
-                <div className="mb-3 space-y-2">
-                  <div className="flex gap-2">
-                    <input type="number" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="Monto abono" className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                    <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-2 text-sm">
-                      <option value="CASH">Efectivo</option><option value="TRANSFER">Transfer.</option><option value="CARD">Tarjeta</option>
-                    </select>
-                    <button onClick={() => registerPayment()} disabled={busy || !payAmount} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Abonar</button>
-                  </div>
-                  <button onClick={settleAll} disabled={busy || Number(selected.balance) <= 0}
-                    className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-500 disabled:opacity-50">
-                    ✓ Saldar cuenta completa — RD$ {Number(selected.balance).toFixed(2)}
-                  </button>
+            {selected.status !== 'PAID' && selected.status !== 'CANCELLED' && can('credit.payment') && (
+              <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+                <div className="flex gap-2">
+                  <input type="number" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="Monto abono" className={`${inputClass} flex-1`} />
+                  <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className={inputClass}><option value="CASH">Efectivo</option><option value="TRANSFER">Transfer.</option><option value="CARD">Tarjeta</option></select>
+                  <Button variant="secondary" onClick={() => registerPayment()} disabled={busy || !payAmount}>Abonar</Button>
                 </div>
-              )}
+                <Button onClick={settleAll} disabled={busy || Number(selected.balance) <= 0} className="w-full">✓ Saldar cuenta completa — {money(selected.balance)}</Button>
+              </div>
+            )}
 
-              {/* Mora (recargo por atraso) — se puede ajustar o condonar (poner en 0). */}
-              {selected.status !== 'CANCELLED' && can('credit.sell') && (
-                <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
-                  <p className="mb-1 text-xs font-bold uppercase text-amber-700">Mora / recargo por atraso</p>
-                  <div className="flex items-center gap-2">
-                    <input type="number" min={0} step="0.5" value={moraInput} onChange={(e) => setMoraInput(e.target.value)}
-                      className="w-20 rounded-lg border border-amber-300 px-2 py-1.5 text-right text-sm" />
-                    <span className="text-sm text-slate-600">%</span>
-                    <button onClick={() => saveMora(parseFloat(moraInput) || 0)} disabled={busy}
-                      className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50">Guardar</button>
-                    <button onClick={() => saveMora(0)} disabled={busy || Number(selected.lateFeePercent) === 0}
-                      className="rounded-lg border border-amber-400 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100 disabled:opacity-40">Condonar (0%)</button>
-                  </div>
-                  <p className="mt-1 text-[11px] text-amber-600">Mora actual: {Number(selected.lateFeePercent).toFixed(2)}%. Condónala para no cobrar recargo a este cliente.</p>
+            {selected.status !== 'CANCELLED' && can('credit.sell') && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <p className="mb-1 text-xs font-bold uppercase text-amber-700">Mora / recargo por atraso</p>
+                <div className="flex items-center gap-2">
+                  <input type="number" min={0} step="0.5" value={moraInput} onChange={(e) => setMoraInput(e.target.value)} className="w-20 rounded-lg border border-amber-300 px-2 py-1.5 text-right text-sm" />
+                  <span className="text-sm text-slate-600">%</span>
+                  <Button size="sm" onClick={() => saveMora(parseFloat(moraInput) || 0)} disabled={busy} className="!bg-amber-600 hover:!bg-amber-500">Guardar</Button>
+                  <button onClick={() => saveMora(0)} disabled={busy || Number(selected.lateFeePercent) === 0} className="rounded-lg border border-amber-400 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-100 disabled:opacity-40">Condonar (0%)</button>
                 </div>
-              )}
+                <p className="mt-1 text-[11px] text-amber-600">Mora actual: {Number(selected.lateFeePercent).toFixed(2)}%. Condónala para no cobrar recargo a este cliente.</p>
+              </div>
+            )}
 
-              {selected.payments.length > 0 && (
-                <div className="max-h-40 overflow-y-auto">
-                  <p className="mb-1 text-xs font-bold uppercase text-slate-400">Abonos</p>
-                  {selected.payments.map((p) => (
-                    <div key={p.id} className="flex justify-between border-t border-slate-100 py-1 text-xs">
-                      <span>{new Date(p.createdAt).toLocaleDateString('es-DO')} · {p.method}{p.isDownPayment ? ' (inicial)' : ''}</span>
-                      <span className="font-semibold tabular-nums text-emerald-600">RD$ {Number(p.amount).toFixed(2)}</span>
-                    </div>
+            {selected.payments.length > 0 && (
+              <div>
+                <p className="mb-1 text-xs font-bold uppercase text-slate-400">Abonos</p>
+                {selected.payments.map((p) => (
+                  <div key={p.id} className="flex justify-between border-t border-slate-100 py-1.5 text-xs">
+                    <span>{new Date(p.createdAt).toLocaleDateString('es-DO')} · {p.method}{p.isDownPayment ? ' (inicial)' : ''}</span>
+                    <span className="font-semibold tabular-nums text-emerald-600">{money(p.amount)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Drawer>
+
+      {/* Drawer: nueva venta a crédito */}
+      <Drawer
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Nueva venta a crédito"
+        description="Requiere caja abierta a tu nombre (el inicial entra a caja)"
+        width="max-w-2xl"
+        footer={
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-right text-sm"><span className="text-slate-500">Total </span><span className="font-bold tabular-nums">{money(total)}</span><span className="ml-3 text-slate-500">Financiado </span><span className="font-bold tabular-nums text-indigo-700">{money(Math.max(0, total - (parseFloat(down) || 0)))}</span></div>
+            <div className="flex gap-2"><Button variant="ghost" onClick={() => setShowForm(false)}>Cancelar</Button><Button onClick={createCredit} disabled={busy || !fCustomer || items.length === 0 || !firstDue}>{busy ? 'Procesando…' : 'Crear'}</Button></div>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Cliente" className="sm:col-span-2"><select value={fCustomer} onChange={(e) => setFCustomer(e.target.value)} className={inputClass}><option value="">— Selecciona —</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+            <Field label="# Cuotas"><input type="number" min={1} value={count} onChange={(e) => setCount(e.target.value)} className={inputClass} /></Field>
+            <Field label="Frecuencia"><select value={freq} onChange={(e) => setFreq(e.target.value)} className={inputClass}><option value="DAILY">Diaria</option><option value="WEEKLY">Semanal</option><option value="BIWEEKLY">Quincenal</option><option value="MONTHLY">Mensual</option><option value="CUSTOM">Cada X días…</option></select></Field>
+            {freq === 'CUSTOM' && <Field label="Cada cuántos días"><input type="number" min={1} value={intervalDays} onChange={(e) => setIntervalDays(e.target.value)} className={inputClass} /></Field>}
+            <Field label="Inicial (RD$)"><input type="number" value={down} onChange={(e) => setDown(e.target.value)} className={inputClass} /></Field>
+            <Field label="1ra cuota"><input type="date" value={firstDue} onChange={(e) => setFirstDue(e.target.value)} className={inputClass} /></Field>
+            <Field label="Mora (%)"><input type="number" value={lateFee} onChange={(e) => setLateFee(e.target.value)} className={inputClass} /></Field>
+          </div>
+
+          <div className="relative">
+            <Field label="Agregar producto"><input value={pSearch} onChange={(e) => setPSearch(e.target.value)} placeholder="Buscar producto…" className={inputClass} /></Field>
+            {filteredProducts.length > 0 && (
+              <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-float">
+                {filteredProducts.map((p) => <button key={p.id} onClick={() => addProduct(p)} className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-indigo-50"><span>{p.name}</span><span className="text-slate-500">RD$ {p.price.toFixed(2)}</span></button>)}
+              </div>
+            )}
+          </div>
+          {items.length > 0 && (
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              <table className="w-full text-sm">
+                <tbody>
+                  {items.map((i) => (
+                    <tr key={i.productId} className="border-t border-slate-100 first:border-t-0">
+                      <td className="px-3 py-2">{i.name}</td>
+                      <td className="px-3 py-2 text-right"><input type="number" min={1} value={i.quantity} onChange={(e) => setItems((prev) => prev.map((x) => x.productId === i.productId ? { ...x, quantity: Math.max(1, parseInt(e.target.value, 10) || 1) } : x))} className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-right" /></td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(i.quantity * i.unitPrice)}</td>
+                      <td className="px-2 py-2 text-right"><button onClick={() => setItems((prev) => prev.filter((x) => x.productId !== i.productId))} className="text-slate-300 hover:text-rose-500">✕</button></td>
+                    </tr>
                   ))}
-                </div>
-              )}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
-      </div>
+      </Drawer>
     </AdminShell>
   );
 }
