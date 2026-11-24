@@ -17,17 +17,17 @@ interface TemplateConfig {
   font: string;
   fontSize: 'small' | 'medium' | 'large';
   color: string;
-  header: { name: boolean; address: boolean; email: boolean; phone: boolean };
+  header: { logo: boolean; name: boolean; address: boolean; email: boolean; phone: boolean };
   items: { image: boolean; discount: boolean; tax: boolean };
   totalInWords: boolean;
   footer: { terms: string; notes: string };
 }
 interface Template { id: string; name: string; docType: string; isDefault: boolean; config: TemplateConfig }
-interface TenantInfo { name?: string; commercialName?: string; rnc?: string; address?: string | null; phone?: string | null }
+interface TenantInfo { name?: string; commercialName?: string; rnc?: string; address?: string | null; phone?: string | null; receiptLogoUrl?: string | null }
 
 const DEFAULT_CONFIG: TemplateConfig = {
   font: 'Inter', fontSize: 'medium', color: '#4f46e5',
-  header: { name: true, address: true, email: true, phone: true },
+  header: { logo: true, name: true, address: true, email: true, phone: true },
   items: { image: true, discount: true, tax: true },
   totalInWords: true,
   footer: { terms: '', notes: '' },
@@ -196,6 +196,7 @@ function TemplateEditor({ tenantId, tenant, template, onClose, onSaved }: {
             {tab === 'content' && (
               <>
                 <section><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Encabezado</p>
+                  <Toggle label="Logo del comercio" checked={config.header.logo} onChange={(v) => setHeader('logo', v)} />
                   <Toggle label="Nombre de la empresa" checked={config.header.name} onChange={(v) => setHeader('name', v)} />
                   <Toggle label="Dirección" checked={config.header.address} onChange={(v) => setHeader('address', v)} />
                   <Toggle label="Correo electrónico" checked={config.header.email} onChange={(v) => setHeader('email', v)} />
@@ -247,7 +248,15 @@ function DocumentPreview({ config, tenant, docType }: { config: TemplateConfig; 
     <div className="mx-auto max-w-3xl rounded-2xl bg-white p-8 shadow-float" style={{ fontFamily: font, fontSize: base, color: '#334155' }}>
       {/* Header */}
       <div className="flex items-start justify-between border-b-2 pb-4" style={{ borderColor: config.color }}>
-        <div>{config.header.name && <p className="text-xl font-bold" style={{ color: config.color }}>{company}</p>}</div>
+        <div className="flex items-center gap-3">
+          {config.header.logo && (
+            tenant.receiptLogoUrl
+              // eslint-disable-next-line @next/next/no-img-element
+              ? <img src={tenant.receiptLogoUrl} alt="logo" className="h-14 w-14 rounded object-contain" />
+              : <div className="flex h-14 w-14 items-center justify-center rounded bg-slate-100 text-[9px] text-slate-400">Logo</div>
+          )}
+          {config.header.name && <p className="text-xl font-bold" style={{ color: config.color }}>{company}</p>}
+        </div>
         <div className="text-right text-xs text-slate-500">
           {tenant.rnc && <p>RNC: {tenant.rnc}</p>}
           {config.header.address && <p>{tenant.address || 'Dirección ejemplar'}</p>}

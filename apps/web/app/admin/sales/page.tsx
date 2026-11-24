@@ -7,6 +7,7 @@ import { formatCurrency, formatDateTime } from '../../../lib/format';
 import { printDocument, escapeHtml } from '../../../lib/print';
 import { AdminShell, StatusBadge } from '../../../components/admin/AdminShell';
 import { Stat, Button, DataTable, type Column } from '../../../components/ui';
+import { printBusinessDocument } from '../../../lib/document-template';
 
 interface SaleItem {
   id: string;
@@ -108,42 +109,15 @@ export default function SalesPage() {
   };
 
   const exportInvoicePdf = (sale: Sale) => {
-    const rows = sale.items.map((it) => `
-      <tr>
-        <td>${escapeHtml(it.product?.name ?? '—')}</td>
-        <td class="num">${it.quantity}</td>
-        <td class="num">${formatCurrency(it.price)}</td>
-        <td class="num">${formatCurrency(it.price * it.quantity)}</td>
-      </tr>`).join('');
-
-    printDocument(`Factura ${sale.invoiceNumber ?? sale.id}`, `
-      <div class="header">
-        <div>
-          <h1>Factura ${escapeHtml(sale.invoiceNumber ?? '')}</h1>
-          <p class="muted">${formatDateTime(sale.createdAt)}</p>
-          ${sale.ncf ? `<p class="muted"><strong>Factura de Crédito Fiscal</strong><br />NCF: ${escapeHtml(sale.ncf)}</p>` : ''}
-        </div>
-        <div>
-          <span class="badge ${sale.status === 'VOIDED' ? 'badge-red' : 'badge-green'}">
-            ${sale.status === 'VOIDED' ? 'ANULADA' : 'COMPLETADA'}
-          </span>
-        </div>
-      </div>
-      ${sale.clientName || sale.clientRnc ? `<p><strong>Cliente:</strong> ${escapeHtml(sale.clientName ?? '')} ${sale.clientRnc ? `(RNC ${escapeHtml(sale.clientRnc)})` : ''}</p>` : ''}
-      <table>
-        <thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Total</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-      <div class="kpis" style="margin-top:24px;">
-        <div class="kpi"><div class="label">Subtotal</div><div class="value">${formatCurrency(sale.subtotal)}</div></div>
-        <div class="kpi"><div class="label">ITBIS</div><div class="value">${formatCurrency(sale.itbis)}</div></div>
-        <div class="kpi"><div class="label">Total</div><div class="value">${formatCurrency(sale.total)}</div></div>
-        <div class="kpi"><div class="label">Total Recibido</div><div class="value">${formatCurrency(sale.totalReceived)}</div></div>
-        <div class="kpi"><div class="label">Cambio / Devuelto</div><div class="value">${formatCurrency(sale.totalChange)}</div></div>
-        <div class="kpi"><div class="label">Método de pago</div><div class="value">${PAYMENT_LABELS[sale.paymentMethod] ?? sale.paymentMethod}</div></div>
-      </div>
-      ${sale.status === 'VOIDED' ? `<p style="color:#991b1b;margin-top:16px;"><strong>Motivo de anulación:</strong> ${escapeHtml(sale.voidReason ?? '')}</p>` : ''}
-    `);
+    printBusinessDocument(tenantId, 'FACTURA', {
+      docLabel: 'Factura',
+      number: sale.invoiceNumber ?? sale.id.slice(0, 8),
+      date: sale.createdAt,
+      ncf: sale.ncf,
+      client: { name: sale.clientName, doc: sale.clientRnc ? `RNC ${sale.clientRnc}` : undefined },
+      items: sale.items.map((it) => ({ name: it.product?.name ?? '—', price: it.price, qty: it.quantity, total: it.price * it.quantity })),
+      subtotal: sale.subtotal, itbis: sale.itbis, total: sale.total,
+    });
   };
 
   const exportListPdf = () => {

@@ -5,6 +5,7 @@ import { useAuth } from '../../../lib/auth-context';
 import { apiFetch } from '../../../lib/api';
 import { AdminShell } from '../../../components/admin/AdminShell';
 import { Button, Drawer, Field, inputClass, Pill, DataTable, type Column } from '../../../components/ui';
+import { printBusinessDocument } from '../../../lib/document-template';
 
 const STATUS_TONE: Record<string, 'slate' | 'blue' | 'emerald' | 'indigo' | 'amber' | 'rose'> = {
   DRAFT: 'slate', SENT: 'blue', ACCEPTED: 'emerald', CONVERTED: 'indigo', EXPIRED: 'amber', CANCELLED: 'rose',
@@ -108,24 +109,15 @@ export default function QuotesPage() {
   };
 
   const print = (q: Quote) => {
-    const rows = q.items.map((i) =>
-      `<tr><td>${i.productName}</td><td style="text-align:right">${i.quantity}</td><td style="text-align:right">${Number(i.unitPrice).toFixed(2)}</td><td style="text-align:right">${(i.quantity * Number(i.unitPrice)).toFixed(2)}</td></tr>`).join('');
-    const w = window.open('', '_blank', 'width=720,height=900');
-    if (!w) return;
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Cotización #${q.number}</title>
-      <style>body{font-family:system-ui,sans-serif;padding:32px;color:#1e293b}h1{margin:0}
-      table{width:100%;border-collapse:collapse;margin-top:16px}th,td{padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:14px}
-      th{text-align:left;color:#64748b;font-size:12px;text-transform:uppercase}
-      .tot{margin-top:16px;text-align:right;font-size:14px}.tot b{font-size:18px}</style></head><body>
-      <h1>Cotización #${String(q.number).padStart(4, '0')}</h1>
-      <p style="color:#64748b">Fecha: ${new Date(q.createdAt).toLocaleDateString('es-DO')}${q.validUntil ? ` · Válida hasta: ${new Date(q.validUntil).toLocaleDateString('es-DO')}` : ''}</p>
-      <p><b>Cliente:</b> ${q.customer?.name ?? q.clientNameSnapshot ?? 'Consumidor final'}${q.customer?.docNumber ? ` · ${q.customer.docType} ${q.customer.docNumber}` : ''}</p>
-      <table><thead><tr><th>Producto</th><th style="text-align:right">Cant.</th><th style="text-align:right">Precio</th><th style="text-align:right">Importe</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="tot">Subtotal: RD$ ${Number(q.subtotal).toFixed(2)}<br>ITBIS: RD$ ${Number(q.itbis).toFixed(2)}<br><b>Total: RD$ ${Number(q.total).toFixed(2)}</b></div>
-      ${q.notes ? `<p style="margin-top:16px;color:#64748b">${q.notes}</p>` : ''}
-      <p style="margin-top:32px;color:#94a3b8;font-size:12px">Esta cotización no es una factura fiscal.</p>
-      <script>window.print()</script></body></html>`);
-    w.document.close();
+    printBusinessDocument(tenantId, 'COTIZACION', {
+      docLabel: 'Cotización',
+      number: String(q.number).padStart(4, '0'),
+      date: q.createdAt,
+      dueDate: q.validUntil,
+      client: { name: q.customer?.name ?? q.clientNameSnapshot, doc: q.customer?.docNumber ? `${q.customer.docType ?? ''} ${q.customer.docNumber}`.trim() : undefined },
+      items: q.items.map((i) => ({ name: i.productName, price: Number(i.unitPrice), qty: i.quantity, total: i.quantity * Number(i.unitPrice) })),
+      subtotal: Number(q.subtotal), itbis: Number(q.itbis), total: Number(q.total),
+    });
   };
 
   const filteredProducts = productSearch.trim()
