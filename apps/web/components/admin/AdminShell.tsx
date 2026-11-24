@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '../../lib/auth-context';
-import { AutomatosMark } from '../AutomatosMark';
+import { BrandLogo } from '../BrandLogo';
 
 interface NavChild {
   href?: string;
@@ -159,13 +159,21 @@ export function AdminShell({
 
   const Brand = ({ compact, onToggle }: { compact: boolean; onToggle?: () => void }) => (
     <div className={`mb-4 flex shrink-0 items-center ${compact ? 'justify-center' : 'gap-2 px-1'}`}>
-      <AutomatosMark className="h-9 w-9" />
-      {!compact && <h1 className="flex-1 truncate text-base font-bold tracking-tight text-slate-900">Automatos</h1>}
-      {onToggle && (
-        <button onClick={onToggle} title={compact ? 'Expandir menú' : 'Colapsar menú'}
-          className={`rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 ${compact ? 'absolute' : ''}`}>
-          <PanelIcon collapsed={compact} />
+      {compact ? (
+        // Colapsado: solo el logo, clickeable para expandir (sin ícono extra).
+        <button onClick={onToggle} title="Expandir menú" className="rounded-xl p-0.5 transition-colors hover:bg-slate-100">
+          <BrandLogo className="h-10 w-10" priority />
         </button>
+      ) : (
+        <>
+          <BrandLogo className="h-10 w-10" priority />
+          <h1 className="flex-1 truncate text-base font-bold tracking-tight text-slate-900">Automatos</h1>
+          {onToggle && (
+            <button onClick={onToggle} title="Colapsar menú" className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600">
+              <PanelIcon collapsed={false} />
+            </button>
+          )}
+        </>
       )}
     </div>
   );
@@ -185,7 +193,7 @@ export function AdminShell({
           <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileOpen(false)} />
           <aside className="absolute left-0 top-0 flex h-full w-64 flex-col border-r border-slate-200 bg-white p-3">
             <div className="mb-4 flex shrink-0 items-center justify-between px-1">
-              <div className="flex items-center gap-2"><AutomatosMark className="h-9 w-9" /><h1 className="text-base font-bold text-slate-900">Automatos</h1></div>
+              <div className="flex items-center gap-2"><BrandLogo className="h-10 w-10" /><h1 className="text-base font-bold text-slate-900">Automatos</h1></div>
               <button onClick={() => setMobileOpen(false)} className="text-slate-400">✕</button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto"><NavLinks compact={false} /></div>
