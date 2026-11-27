@@ -34,6 +34,15 @@ interface PlanRow {
   _count?: { tenants: number };
 }
 
+interface TenantUser {
+  id: string;
+  name: string;
+  email: string;
+  username: string;
+  role: string;
+  createdAt: string;
+}
+
 const NCF_TYPES = [
   'CONSUMIDOR_FINAL',
   'CREDITO_FISCAL',
@@ -54,7 +63,7 @@ export function TenantDetailDrawer({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [tab, setTab] = useState<'metrics' | 'fiscal' | 'plan'>('metrics');
+  const [tab, setTab] = useState<'metrics' | 'fiscal' | 'plan' | 'usuarios'>('metrics');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -79,6 +88,12 @@ export function TenantDetailDrawer({
   const [workflowMode, setWorkflowMode] = useState('DIRECT');
   const [showProductImages, setShowProductImages] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  // ── Usuarios (contingencia: reseteo de contraseña) ──
+  const [users, setUsers] = useState<TenantUser[]>([]);
+  const [resetFor, setResetFor] = useState<TenantUser | null>(null);
+  const [resetPwd, setResetPwd] = useState('');
+  const [resetResult, setResetResult] = useState<{ user: string; password: string } | null>(null);
 
   const flash = (m: string) => { setNotice(m); setTimeout(() => setNotice(''), 3500); };
   const fail = (e: unknown, f: string) => setError(e instanceof Error ? e.message : f);
@@ -127,12 +142,39 @@ export function TenantDetailDrawer({
     } catch (e) { fail(e, 'Error cargando planes'); }
   }, [tenant.id]);
 
+  const loadUsers = useCallback(async () => {
+    try {
+      setUsers(await superadminFetch<TenantUser[]>(`/superadmin/tenants/${tenant.id}/users`));
+    } catch (e) { fail(e, 'Error cargando usuarios'); }
+  }, [tenant.id]);
+
   useEffect(() => {
     setError('');
     if (tab === 'metrics') loadMetrics();
     if (tab === 'fiscal') loadFiscal();
     if (tab === 'plan') loadPlan();
-  }, [tab, loadMetrics, loadFiscal, loadPlan]);
+    if (tab === 'usuarios') loadUsers();
+  }, [tab, loadMetrics, loadFiscal, loadPlan, loadUsers]);
+
+  const resetPassword = async () => {
+    if (!resetFor) return;
+    setSaving(true);
+    setError('');
+    try {
+      const res = await superadminFetch<{ temporaryPassword?: string; generated: boolean }>(
+        `/superadmin/tenants/${tenant.id}/users/${resetFor.id}/reset-password`,
+        { method: 'POST', body: JSON.stringify({ newPassword: resetPwd.trim() || undefined }) },
+      );
+      setResetResult({
+        user: resetFor.email || resetFor.username,
+        password: res.temporaryPassword ?? resetPwd.trim(),
+      });
+      setResetFor(null);
+      setResetPwd('');
+      flash('Contraseña actualizada');
+    } catch (e) { fail(e, 'Error reseteando la contraseña'); }
+    finally { setSaving(false); }
+  };
 
   const saveSequence = async () => {
     setSaving(true);
@@ -246,6 +288,7 @@ export function TenantDetailDrawer({
             ['metrics', '📈 Métricas'],
             ['fiscal', '🧾 Fiscal (NCF + e-CF)'],
             ['plan', '💼 Plan & Modo'],
+            ['usuarios', '👤 Usuarios'],
           ] as const).map(([key, label]) => (
             <button key={key} onClick={() => setTab(key)}
               className={`border-b-2 px-4 py-3 text-sm font-semibold ${
@@ -504,6 +547,81 @@ export function TenantDetailDrawer({
                 className="w-full rounded-xl bg-violet-600 py-3 font-bold text-white hover:bg-violet-500 disabled:opacity-50">
                 {saving ? 'Guardando…' : 'Guardar Plan & Modo'}
               </button>
+            </>
+          )}
+
+          {tab === 'usuarios' && (
+            <>
+              <p className="text-xs text-slate-500">
+                Usuarios de este comercio. Si el cliente olvida su contraseña, resetéala aquí y entrégale la nueva.
+              </p>
+
+              {resetResult && (
+                <div className="rounded-xl border border-emerald-700 bg-emerald-950/60 p-4">
+                  <p className="text-sm font-bold text-emerald-300">✓ Contraseña lista — entrégasela al cliente:</p>
+                  <div className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-slate-900 px-4 py-3">
+                    <div className="text-sm text-slate-400">
+                      <div>Usuario: <span className="font-mono text-white">{resetResult.user}</span></div>
+                      <div>Contraseña: <span className="font-mono text-lg font-bold text-white">{resetResult.password}</span></div>
+                    </div>
+                    <button
+                      onClick={() => { navigator.clipboard?.writeText(resetResult.password); flash('Contraseña copiada'); }}
+                      className="rounded-lg border border-slate-600 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">
+                      📋 Copiar
+                    </button>
+                  </div>
+                  <p className="mt-2 text-xs text-amber-400">⚠️ No se volverá a mostrar. Por seguridad, pídele que la cambie al entrar.</p>
+                  <button onClick={() => setResetResult(null)} className="mt-2 text-xs text-slate-500 hover:text-slate-300">Ocultar</button>
+                </div>
+              )}
+
+              <div className="divide-y divide-slate-800 rounded-xl border border-slate-700">
+                {users.length === 0 && <p className="p-4 text-sm text-slate-500">Sin usuarios.</p>}
+                {users.map((u) => (
+                  <div key={u.id} className="flex items-center justify-between gap-3 p-4">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-white">{u.name || u.username}</p>
+                      <p className="truncate text-xs text-slate-500">{u.email || '—'} · {u.username}</p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                        u.role === 'ADMIN' ? 'bg-violet-900/60 text-violet-300' : 'bg-slate-800 text-slate-400'
+                      }`}>{u.role}</span>
+                      <button
+                        onClick={() => { setResetFor(u); setResetPwd(''); setResetResult(null); }}
+                        className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800">
+                        🔑 Resetear
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {resetFor && (
+                <div className="rounded-xl border border-violet-800 bg-slate-900 p-4">
+                  <p className="text-sm font-bold text-white">Resetear contraseña de {resetFor.name || resetFor.username}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Déjalo vacío para generar una contraseña temporal automática, o escribe una específica (mín. 4 caracteres).
+                  </p>
+                  <input
+                    type="text"
+                    value={resetPwd}
+                    onChange={(e) => setResetPwd(e.target.value)}
+                    placeholder="(vacío = generar temporal)"
+                    className={`${input} mt-3`}
+                  />
+                  <div className="mt-3 flex gap-2">
+                    <button onClick={resetPassword} disabled={saving}
+                      className="flex-1 rounded-lg bg-violet-600 py-2.5 font-bold text-white hover:bg-violet-500 disabled:opacity-50">
+                      {saving ? 'Procesando…' : 'Confirmar reseteo'}
+                    </button>
+                    <button onClick={() => { setResetFor(null); setResetPwd(''); }}
+                      className="rounded-lg border border-slate-600 px-4 py-2.5 text-sm text-slate-300 hover:bg-slate-800">
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>

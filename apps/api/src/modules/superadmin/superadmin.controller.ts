@@ -50,6 +50,10 @@ class RenewTenantDto {
   option: 'MONTH_1' | 'MONTH_6' | 'YEAR_1' | 'INDEFINITE';
 }
 
+class ResetPasswordDto {
+  newPassword?: string; // si viene vacío, el sistema genera una temporal
+}
+
 class UpsertNcfSequenceDto {
   type: NcfType;
   prefix: string;
@@ -146,6 +150,24 @@ export class SuperadminController {
   impersonateTenant(@Param('id') id: string, @Req() req: Request & { user: TokenPayload }) {
     this.audit.log(this.actor(req), 'IMPERSONATE', id);
     return this.superadminService.impersonateTenant(id);
+  }
+
+  // ── Usuarios del tenant (soporte / contingencia) ──
+
+  @Get('tenants/:id/users')
+  listTenantUsers(@Param('id') id: string) {
+    return this.superadminService.listTenantUsers(id);
+  }
+
+  @Post('tenants/:id/users/:userId/reset-password')
+  resetUserPassword(
+    @Param('id') id: string,
+    @Param('userId') userId: string,
+    @Body() body: ResetPasswordDto,
+    @Req() req: Request & { user: TokenPayload },
+  ) {
+    this.audit.log(this.actor(req), 'USER_RESET_PASSWORD', id, { userId, generated: !body?.newPassword });
+    return this.superadminService.resetUserPassword(id, userId, body?.newPassword);
   }
 
   @Patch('tenants/:id')

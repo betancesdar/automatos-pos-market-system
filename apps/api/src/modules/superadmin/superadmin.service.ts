@@ -4,6 +4,7 @@ import {
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
+import { randomInt } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NcfType } from '@prisma/client';
 import { hashPassword, validateRnc } from '../../common/password.util';
@@ -184,6 +185,54 @@ export class SuperadminService {
         plan: tenant.plan,
       },
       user: adminUser,
+    };
+  }
+
+  /**
+   * Lista TODOS los usuarios de un tenant (plan de contingencia / soporte).
+   */
+  async listTenantUsers(tenantId: string) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true } });
+    if (!tenant) throw new NotFoundException('Tenant not found');
+    return this.prisma.user.findMany({
+      where: { tenantId },
+      select: { id: true, name: true, email: true, username: true, role: true, createdAt: true },
+      orderBy: [{ role: 'asc' }, { name: 'asc' }],
+    });
+  }
+
+  /**
+   * Resetea la contraseña de un usuario de un tenant. Si no se pasa una nueva,
+   * genera una temporal legible y la DEVUELVE en claro (única vez) para que el
+   * super admin se la entregue al cliente. La contraseña se guarda hasheada.
+   */
+  async resetUserPassword(tenantId: string, userId: string, newPassword?: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, tenantId },
+      select: { id: true, name: true, email: true, username: true },
+    });
+    if (!user) throw new NotFoundException('User not found in this tenant');
+
+    let password = (newPassword ?? '').trim();
+    const generated = !password;
+    if (generated) {
+      // Temporal legible: p.ej. "Temp-7421"
+      password = `Temp-${randomInt(1000, 9999)}`;
+    }
+    if (password.length < 4) {
+      throw new BadRequestException('Password must be at least 4 characters');
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { password: hashPassword(password) },
+    });
+
+    return {
+      user: { id: user.id, name: user.name, email: user.email, username: user.username },
+      // En claro SOLO si la generamos nosotros (para mostrarla una vez en pantalla).
+      temporaryPassword: generated ? password : undefined,
+      generated,
     };
   }
 
