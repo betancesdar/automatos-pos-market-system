@@ -21,3 +21,6 @@ Thumbs.db
 
 # Certificados Origin de Cloudflare (producción) — nunca versionar
 certs/
+
+# FoxPro migration source data (local only, never commit — huge + sensitive)
+migration-foxpro/
