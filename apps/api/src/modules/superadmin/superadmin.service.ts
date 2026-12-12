@@ -7,6 +7,7 @@ import {
 import { randomInt } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NcfType } from '@prisma/client';
+import { readDbfBuffer, S, NUM } from '../../common/dbf.util';
 import { hashPassword, validateRnc } from '../../common/password.util';
 import { signToken } from '../../common/jwt.util';
 import { effectivePermissions } from '../../common/permissions.catalog';
@@ -483,5 +484,178 @@ export class SuperadminService {
     }
     await this.prisma.plan.delete({ where: { code } });
     return { success: true };
+  }
+
+  // ───────────────────── Migración FoxPro ─────────────────────
+
+  /**
+   * Migra Productos y/o Clientes desde buffers de archivos .DBF subidos por el
+   * super admin. Idempotente: productos por SKU, clientes por tag [fox:CODIGO].
+   */
+  async migrateFromDbf(
+    tenantId: string,
+    files: { productos?: Buffer; clientes?: Buffer },
+  ): Promise<{
+    products?: { ok: number; errors: number };
+    customers?: { created: number; updated: number; errors: number };
+  }> {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { id: true },
+    });
+    if (!tenant) throw new NotFoundException('Tenant not found');
+
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const result: {
+      products?: { ok: number; errors: number };
+      customers?: { created: number; updated: number; errors: number };
+    } = {};
+
+    // ── Productos ──
+    if (files.productos) {
+      const buf = files.productos;
+      const rows: Array<{
+        sku: string;
+        barcode: string | null;
+        name: string;
+        uom: string;
+        basePrice: number;
+        price: number;
+        cost: number;
+        taxPercentage: number;
+        stock: number;
+      }> = [];
+      const seenBarcode = new Set<string>();
+
+      for (const r of readDbfBuffer(buf)) {
+        if (S(r.PROD_STATU) !== 'S') continue;
+        const sku = S(r.PROD_CODIG);
+        if (!sku) continue;
+        const refer = S(r.PROD_REFER);
+        const taxed = S(r.PROD_ITBIS) === 'S';
+        const price = round2(NUM(r.PROD_PRECI));
+        const basePrice = taxed && price > 0 ? round2(price / 1.18) : price;
+        const cost = round2(NUM(r.PROD_COSUL) || NUM(r.PROD_COSPR));
+        const stock = Math.max(0, Math.round(NUM(r.PROD_EXIS2) || NUM(r.PROD_ALMAC)));
+        const looksBarcode = /^\d{6,}$/.test(refer) && refer !== sku;
+        let barcode: string | null = looksBarcode ? refer : null;
+        if (barcode) {
+          if (seenBarcode.has(barcode)) barcode = null;
+          else seenBarcode.add(barcode);
+        }
+        rows.push({
+          sku,
+          barcode,
+          name: S(r.PROD_NOMBR) || `Producto ${sku}`,
+          uom: S(r.PROD_UNIDA) || 'Unidad',
+          basePrice,
+          price,
+          cost,
+          taxPercentage: taxed ? 18 : 0,
+          stock,
+        });
+      }
+
+      let ok = 0;
+      let errors = 0;
+      const CHUNK = 50;
+      for (let i = 0; i < rows.length; i += CHUNK) {
+        await Promise.all(
+          rows.slice(i, i + CHUNK).map(async (m) => {
+            try {
+              await this.prisma.product.upsert({
+                where: { sku_tenantId: { sku: m.sku, tenantId } },
+                create: {
+                  tenantId,
+                  sku: m.sku,
+                  barcode: m.barcode,
+                  name: m.name,
+                  uom: m.uom,
+                  basePrice: m.basePrice,
+                  price: m.price,
+                  cost: m.cost,
+                  taxPercentage: m.taxPercentage,
+                  stock: m.stock,
+                },
+                update: {
+                  name: m.name,
+                  uom: m.uom,
+                  basePrice: m.basePrice,
+                  price: m.price,
+                  cost: m.cost,
+                  taxPercentage: m.taxPercentage,
+                  stock: m.stock,
+                  ...(m.barcode ? { barcode: m.barcode } : {}),
+                },
+              });
+              ok++;
+            } catch {
+              errors++;
+            }
+          }),
+        );
+      }
+      result.products = { ok, errors };
+    }
+
+    // ── Clientes ──
+    if (files.clientes) {
+      const buf = files.clientes;
+      const existing = await this.prisma.customer.findMany({
+        where: { tenantId, notes: { startsWith: '[fox:' } },
+        select: { id: true, notes: true },
+      });
+      const byCode = new Map<string, string>();
+      for (const c of existing) {
+        const mm = c.notes?.match(/^\[fox:([^\]]+)\]/);
+        if (mm) byCode.set(mm[1], c.id);
+      }
+
+      let created = 0;
+      let updated = 0;
+      let errors = 0;
+      const digits = (v: string) => v.replace(/\D/g, '');
+
+      for (const r of readDbfBuffer(buf)) {
+        const name = S(r.CLIE_NOMBR);
+        if (!name) continue;
+        const legacyCode = S(r.CLIE_CODIG);
+        const ced = digits(S(r.CLIE_CEDUL));
+        let docType: 'RNC' | 'CEDULA' | 'NONE' = 'NONE';
+        if (ced.length === 9) docType = 'RNC';
+        else if (ced.length === 11) docType = 'CEDULA';
+        const email = S(r.CLIE_MAIL);
+        const address = [S(r.CLIE_DIREC), S(r.CLIE_CIUDA)]
+          .filter(Boolean)
+          .join(', ');
+        const data = {
+          name,
+          docType,
+          docNumber: ced || null,
+          phone: S(r.CLIE_TELEF) || S(r.CLIE_CELUL) || null,
+          email: email.includes('@') ? email : null,
+          address: address || null,
+          creditLimit: round2(NUM(r.CLIE_LIMIT)),
+          balance: round2(NUM(r.CLIE_BALAN)),
+          isActive: S(r.CLIE_STATU) === 'S',
+          notes: `[fox:${legacyCode}]`,
+        };
+        try {
+          const id = byCode.get(legacyCode);
+          if (id) {
+            await this.prisma.customer.update({ where: { id }, data });
+            updated++;
+          } else {
+            await this.prisma.customer.create({ data: { tenantId, ...data } });
+            created++;
+          }
+        } catch {
+          errors++;
+        }
+      }
+      result.customers = { created, updated, errors };
+    }
+
+    return result;
   }
 }

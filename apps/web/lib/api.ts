@@ -124,13 +124,18 @@ export async function apiUpload<T>(path: string, tenantId: string, formData: For
 }
 
 export async function superadminFetch<T>(path: string, options?: RequestInit): Promise<T> {
+  // No fijar Content-Type si es FormData — el browser lo pone automáticamente
+  // con el boundary correcto para multipart/form-data.
+  const isFormData = options?.body instanceof FormData;
   const res = await fetch(`/api/proxy${path}`, {
     ...options,
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-    },
+    headers: isFormData
+      ? { ...options?.headers }
+      : {
+          'Content-Type': 'application/json',
+          ...options?.headers,
+        },
   });
   return handleResponse<T>(res);
 }

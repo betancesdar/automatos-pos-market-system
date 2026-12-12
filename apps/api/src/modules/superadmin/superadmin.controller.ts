@@ -10,7 +10,11 @@ import {
   Query,
   Req,
   UseGuards,
+  UseInterceptors,
+  UploadedFiles,
+  BadRequestException,
 } from '@nestjs/common';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
 import { SuperadminService } from './superadmin.service';
 import { EcfService } from '../ecf/ecf.service';
@@ -18,6 +22,13 @@ import { AuditService } from '../../common/audit.module';
 import { JwtAuthGuard, RequirePermissions } from '../../common/auth.guard';
 import type { TokenPayload } from '../../common/jwt.util';
 import { NcfType } from '@prisma/client';
+
+interface UploadedFileType {
+  fieldname: string;
+  originalname: string;
+  buffer: Buffer;
+  size: number;
+}
 
 class CreateTenantDto {
   name: string;
@@ -168,6 +179,39 @@ export class SuperadminController {
   ) {
     this.audit.log(this.actor(req), 'USER_RESET_PASSWORD', id, { userId, generated: !body?.newPassword });
     return this.superadminService.resetUserPassword(id, userId, body?.newPassword);
+  }
+
+  // ── Migración FoxPro → tenant ──
+
+  @Post('tenants/:id/migrate-foxpro')
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'productos', maxCount: 1 },
+        { name: 'clientes', maxCount: 1 },
+      ],
+      { limits: { fileSize: 100 * 1024 * 1024 } }, // 100 MB por archivo
+    ),
+  )
+  async migrateFoxpro(
+    @Param('id') id: string,
+    @UploadedFiles()
+    uploadedFiles: { productos?: UploadedFileType[]; clientes?: UploadedFileType[] },
+    @Req() req: Request & { user: TokenPayload },
+  ) {
+    if (!uploadedFiles?.productos && !uploadedFiles?.clientes) {
+      throw new BadRequestException(
+        'Sube al menos un archivo DBF (productos o clientes)',
+      );
+    }
+    this.audit.log(this.actor(req), 'FOXPRO_MIGRATE', id, {
+      productos: !!uploadedFiles.productos,
+      clientes: !!uploadedFiles.clientes,
+    });
+    return this.superadminService.migrateFromDbf(id, {
+      productos: uploadedFiles.productos?.[0]?.buffer,
+      clientes: uploadedFiles.clientes?.[0]?.buffer,
+    });
   }
 
   @Patch('tenants/:id')

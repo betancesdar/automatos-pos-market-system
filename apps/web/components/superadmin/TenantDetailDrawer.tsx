@@ -63,7 +63,7 @@ export function TenantDetailDrawer({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [tab, setTab] = useState<'metrics' | 'fiscal' | 'plan' | 'usuarios'>('metrics');
+  const [tab, setTab] = useState<'metrics' | 'fiscal' | 'plan' | 'usuarios' | 'migracion'>('metrics');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -88,6 +88,15 @@ export function TenantDetailDrawer({
   const [workflowMode, setWorkflowMode] = useState('DIRECT');
   const [showProductImages, setShowProductImages] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  // ── Migración FoxPro ──
+  const [migProductos, setMigProductos] = useState<File | null>(null);
+  const [migClientes, setMigClientes] = useState<File | null>(null);
+  const [migBusy, setMigBusy] = useState(false);
+  const [migResult, setMigResult] = useState<{
+    products?: { ok: number; errors: number };
+    customers?: { created: number; updated: number; errors: number };
+  } | null>(null);
 
   // ── Usuarios (contingencia: reseteo de contraseña) ──
   const [users, setUsers] = useState<TenantUser[]>([]);
@@ -155,6 +164,31 @@ export function TenantDetailDrawer({
     if (tab === 'plan') loadPlan();
     if (tab === 'usuarios') loadUsers();
   }, [tab, loadMetrics, loadFiscal, loadPlan, loadUsers]);
+
+  const runMigration = async () => {
+    if (!migProductos && !migClientes) {
+      setError('Sube al menos un archivo DBF');
+      return;
+    }
+    setMigBusy(true);
+    setError('');
+    setMigResult(null);
+    try {
+      const form = new FormData();
+      if (migProductos) form.append('productos', migProductos);
+      if (migClientes) form.append('clientes', migClientes);
+      const res = await superadminFetch<typeof migResult>(
+        `/superadmin/tenants/${tenant.id}/migrate-foxpro`,
+        { method: 'POST', body: form },
+      );
+      setMigResult(res);
+      flash('Migración completada');
+    } catch (e) {
+      fail(e, 'Error en la migración');
+    } finally {
+      setMigBusy(false);
+    }
+  };
 
   const resetPassword = async () => {
     if (!resetFor) return;
@@ -289,6 +323,7 @@ export function TenantDetailDrawer({
             ['fiscal', '🧾 Fiscal (NCF + e-CF)'],
             ['plan', '💼 Plan & Modo'],
             ['usuarios', '👤 Usuarios'],
+            ['migracion', '🗄️ Migración'],
           ] as const).map(([key, label]) => (
             <button key={key} onClick={() => setTab(key)}
               className={`border-b-2 px-4 py-3 text-sm font-semibold ${
@@ -547,6 +582,133 @@ export function TenantDetailDrawer({
                 className="w-full rounded-xl bg-violet-600 py-3 font-bold text-white hover:bg-violet-500 disabled:opacity-50">
                 {saving ? 'Guardando…' : 'Guardar Plan & Modo'}
               </button>
+            </>
+          )}
+
+          {tab === 'migracion' && (
+            <>
+              <div className="rounded-xl border border-slate-700 bg-slate-800/50 p-4">
+                <p className="text-sm font-bold text-white">🗄️ Migrar datos desde sistema anterior (Visual FoxPro)</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Sube los archivos <code className="text-violet-400">.DBF</code> del sistema viejo. La migración es
+                  idempotente — correrla varias veces actualiza sin duplicar.
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <div className="rounded-xl border border-slate-700 bg-slate-900 p-4">
+                  <p className="mb-2 text-xs font-bold uppercase text-slate-500">Productos / Inventario</p>
+                  <p className="mb-3 text-xs text-slate-400">
+                    Archivo <code className="text-violet-400">INV_PRODUCTOS.DBF</code> — catálogo, precios, código de barra, existencia, ITBIS.
+                  </p>
+                  <label className="block cursor-pointer">
+                    <div className={`flex items-center gap-3 rounded-lg border px-4 py-3 transition ${
+                      migProductos
+                        ? 'border-emerald-600 bg-emerald-950/40 text-emerald-300'
+                        : 'border-slate-600 bg-slate-800 text-slate-400 hover:border-violet-500 hover:text-slate-200'
+                    }`}>
+                      <span className="text-lg">{migProductos ? '✅' : '📂'}</span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold">{migProductos ? migProductos.name : 'Seleccionar archivo .DBF'}</p>
+                        {migProductos && (
+                          <p className="text-xs opacity-70">{(migProductos.size / 1024 / 1024).toFixed(1)} MB</p>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      type="file"
+                      accept=".dbf,.DBF"
+                      className="hidden"
+                      onChange={(e) => setMigProductos(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                  {migProductos && (
+                    <button onClick={() => setMigProductos(null)} className="mt-1 text-xs text-slate-500 hover:text-red-400">
+                      ✕ Quitar
+                    </button>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-700 bg-slate-900 p-4">
+                  <p className="mb-2 text-xs font-bold uppercase text-slate-500">Clientes + Cuentas por Cobrar</p>
+                  <p className="mb-3 text-xs text-slate-400">
+                    Archivo <code className="text-violet-400">CXC_CLIENTES.DBF</code> — nombre, teléfono, límite de crédito, balance pendiente.
+                  </p>
+                  <label className="block cursor-pointer">
+                    <div className={`flex items-center gap-3 rounded-lg border px-4 py-3 transition ${
+                      migClientes
+                        ? 'border-emerald-600 bg-emerald-950/40 text-emerald-300'
+                        : 'border-slate-600 bg-slate-800 text-slate-400 hover:border-violet-500 hover:text-slate-200'
+                    }`}>
+                      <span className="text-lg">{migClientes ? '✅' : '📂'}</span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold">{migClientes ? migClientes.name : 'Seleccionar archivo .DBF'}</p>
+                        {migClientes && (
+                          <p className="text-xs opacity-70">{(migClientes.size / 1024 / 1024).toFixed(1)} MB</p>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      type="file"
+                      accept=".dbf,.DBF"
+                      className="hidden"
+                      onChange={(e) => setMigClientes(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                  {migClientes && (
+                    <button onClick={() => setMigClientes(null)} className="mt-1 text-xs text-slate-500 hover:text-red-400">
+                      ✕ Quitar
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {migResult && (
+                <div className="rounded-xl border border-emerald-700 bg-emerald-950/40 p-4 space-y-3">
+                  <p className="font-bold text-emerald-300">✅ Migración completada</p>
+                  {migResult.products && (
+                    <div className="flex gap-4 text-sm">
+                      <div>
+                        <p className="text-xs uppercase text-slate-500">Productos importados</p>
+                        <p className="text-2xl font-bold text-white">{migResult.products.ok.toLocaleString()}</p>
+                        {migResult.products.errors > 0 && (
+                          <p className="text-xs text-amber-400">{migResult.products.errors} con error</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {migResult.customers && (
+                    <div className="flex gap-6 text-sm">
+                      <div>
+                        <p className="text-xs uppercase text-slate-500">Clientes nuevos</p>
+                        <p className="text-2xl font-bold text-white">{migResult.customers.created.toLocaleString()}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase text-slate-500">Actualizados</p>
+                        <p className="text-2xl font-bold text-slate-400">{migResult.customers.updated.toLocaleString()}</p>
+                      </div>
+                      {migResult.customers.errors > 0 && (
+                        <div>
+                          <p className="text-xs uppercase text-slate-500">Errores</p>
+                          <p className="text-2xl font-bold text-amber-400">{migResult.customers.errors}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                onClick={runMigration}
+                disabled={migBusy || (!migProductos && !migClientes)}
+                className="w-full rounded-xl bg-violet-600 py-3 font-bold text-white hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {migBusy ? '⏳ Procesando… puede tardar unos minutos' : '🚀 Ejecutar migración'}
+              </button>
+
+              <p className="text-xs text-slate-600 text-center">
+                Los archivos se procesan en el servidor y no quedan guardados. La operación es segura y reversible.
+              </p>
             </>
           )}
 
