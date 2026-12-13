@@ -491,12 +491,14 @@ export class SuperadminService {
   /**
    * Migra Productos y/o Clientes desde buffers de archivos .DBF subidos por el
    * super admin. Idempotente: productos por SKU, clientes por tag [fox:CODIGO].
+   * Los nombres de producto se limpian (patrones con fechas embebidas) y se
+   * asigna categoría automáticamente por keywords.
    */
   async migrateFromDbf(
     tenantId: string,
     files: { productos?: Buffer; clientes?: Buffer },
   ): Promise<{
-    products?: { ok: number; errors: number };
+    products?: { ok: number; errors: number; categorized: number };
     customers?: { created: number; updated: number; errors: number };
   }> {
     const tenant = await this.prisma.tenant.findUnique({
@@ -507,7 +509,7 @@ export class SuperadminService {
 
     const round2 = (n: number) => Math.round(n * 100) / 100;
     const result: {
-      products?: { ok: number; errors: number };
+      products?: { ok: number; errors: number; categorized: number };
       customers?: { created: number; updated: number; errors: number };
     } = {};
 
@@ -524,6 +526,7 @@ export class SuperadminService {
         cost: number;
         taxPercentage: number;
         stock: number;
+        inferredCategory: string | null;
       }> = [];
       const seenBarcode = new Set<string>();
 
@@ -543,26 +546,45 @@ export class SuperadminService {
           if (seenBarcode.has(barcode)) barcode = null;
           else seenBarcode.add(barcode);
         }
+        const rawName = S(r.PROD_NOMBR) || `Producto ${sku}`;
+        const cleanName = cleanProductName(rawName);
         rows.push({
           sku,
           barcode,
-          name: S(r.PROD_NOMBR) || `Producto ${sku}`,
+          name: cleanName,
           uom: S(r.PROD_UNIDA) || 'Unidad',
           basePrice,
           price,
           cost,
           taxPercentage: taxed ? 18 : 0,
           stock,
+          inferredCategory: inferCategory(cleanName),
         });
+      }
+
+      // Build/upsert categories that were inferred
+      const categoryNames = [...new Set(rows.map((r) => r.inferredCategory).filter(Boolean) as string[])];
+      const categoryIdMap = new Map<string, string>();
+      for (const catName of categoryNames) {
+        const slug = catName.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+        const cat = await this.prisma.category.upsert({
+          where: { slug_tenantId: { slug, tenantId } },
+          create: { tenantId, name: catName, slug },
+          update: {},
+          select: { id: true },
+        });
+        categoryIdMap.set(catName, cat.id);
       }
 
       let ok = 0;
       let errors = 0;
+      let categorized = 0;
       const CHUNK = 50;
       for (let i = 0; i < rows.length; i += CHUNK) {
         await Promise.all(
           rows.slice(i, i + CHUNK).map(async (m) => {
             try {
+              const categoryId = m.inferredCategory ? categoryIdMap.get(m.inferredCategory) ?? null : null;
               await this.prisma.product.upsert({
                 where: { sku_tenantId: { sku: m.sku, tenantId } },
                 create: {
@@ -576,6 +598,7 @@ export class SuperadminService {
                   cost: m.cost,
                   taxPercentage: m.taxPercentage,
                   stock: m.stock,
+                  ...(categoryId ? { categoryId } : {}),
                 },
                 update: {
                   name: m.name,
@@ -586,16 +609,18 @@ export class SuperadminService {
                   taxPercentage: m.taxPercentage,
                   stock: m.stock,
                   ...(m.barcode ? { barcode: m.barcode } : {}),
+                  ...(categoryId ? { categoryId } : {}),
                 },
               });
               ok++;
+              if (categoryId) categorized++;
             } catch {
               errors++;
             }
           }),
         );
       }
-      result.products = { ok, errors };
+      result.products = { ok, errors, categorized };
     }
 
     // ── Clientes ──
@@ -658,4 +683,56 @@ export class SuperadminService {
 
     return result;
   }
+}
+
+// ─── Helpers de migración ───────────────────────────────────────────────────
+
+function cleanProductName(raw: string): string {
+  return raw
+    // Strip trailing "- - DD-MM-YYYY ..." or "- DD/MM/YYYY ..." patterns (bad FoxPro entries)
+    .replace(/[\s\-]+\d{1,2}[-/]\d{1,2}[-/]\d{2,4}.*$/, '')
+    .replace(/^[\s\-]+|[\s\-]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const CATEGORY_KEYWORDS: Array<[RegExp, string]> = [
+  [/\b(aceite|ajonjol[íi])\b/i, 'Aceites'],
+  [/\b(arroz)\b/i, 'Arroz'],
+  [/\b(azucar|az[uú]car)\b/i, 'Azúcar'],
+  [/\b(cafe|caf[eé]|nescaf[eé])\b/i, 'Café'],
+  [/\b(cereal|corn\s*flakes|avena|granola)\b/i, 'Cereales'],
+  [/\b(embutido|salami|jam[oó]n|salchicha|longaniza)\b/i, 'Embutidos'],
+  [/\b(detergente|jabon\s+ropa|lavanderia)\b/i, 'Detergentes'],
+  [/\b(champú|shampoo|acondicionador)\b/i, 'Cuidado Personal'],
+  [/\b(desodorante|colonia|perfume)\b/i, 'Cuidado Personal'],
+  [/\b(jabón|jabon|gel\s+ba[nñ]o)\b/i, 'Cuidado Personal'],
+  [/\b(leche|yogur|queso|mantequilla|crema)\b/i, 'Lácteos'],
+  [/\b(pan|galleta|bizcocho|cake|pastelito)\b/i, 'Panadería y Repostería'],
+  [/\b(harina|maizena|maicena)\b/i, 'Harinas'],
+  [/\b(pasta|espagueti|macarron|fideos?)\b/i, 'Pastas'],
+  [/\b(salsa|ketchup|mayones|mostaza|vinagre)\b/i, 'Salsas y Condimentos'],
+  [/\b(sal\b|pimienta|orégano|sazon|hierba|especia|culantro|aj[ií])\b/i, 'Especias y Condimentos'],
+  [/\b(pollo|carne|cerdo|res|pescado|atún|atun|sardina)\b/i, 'Carnes y Proteínas'],
+  [/\b(tomate|cebolla|ajo|papa|pl[aá]tano|yuca|habichuela)\b/i, 'Frutas y Verduras'],
+  [/\b(refresco|jugo|agua\s+mineral|bebida|cerveza|ron|whisky|vino)\b/i, 'Bebidas'],
+  [/\b(dulce|caramelo|chicle|chocolate|confites?|candy)\b/i, 'Dulces y Confitería'],
+  [/\b(cigarrillo|tabaco)\b/i, 'Tabaco'],
+  [/\b(panal|pa[nñ]al|toalla\s+sanitaria|kotex|tampón)\b/i, 'Higiene Personal'],
+  [/\b(papel\s+higi[eé]nico|toalla\s+cocina|servilleta|pa[nñ]uelo)\b/i, 'Papel y Cartón'],
+  [/\b(bombillo|foco|candela|vela|pila|bateria)\b/i, 'Artículos del Hogar'],
+  [/\b(botella|vaso|plato|tenedor|cuchara|cuchillo|envase)\b/i, 'Artículos del Hogar'],
+  [/\b(cloro|desinfectante|lysol|limpiador|amoniaco)\b/i, 'Productos de Limpieza'],
+  [/\b(llave|tornillo|tuerca|clavo|martillo|cinta|pegamento)\b/i, 'Ferretería'],
+  [/\b(medicina|medicamento|pastilla|vitamina|analg[eé]sico)\b/i, 'Farmacia'],
+  [/\b(helado|mantecado)\b/i, 'Helados'],
+  [/\b(frijol|habichuela|lenteja|gandul)\b/i, 'Granos y Legumbres'],
+];
+
+function inferCategory(name: string): string | null {
+  const lower = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  for (const [re, cat] of CATEGORY_KEYWORDS) {
+    if (re.test(lower)) return cat;
+  }
+  return null;
 }

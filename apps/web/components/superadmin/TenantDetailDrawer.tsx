@@ -94,7 +94,7 @@ export function TenantDetailDrawer({
   const [migClientes, setMigClientes] = useState<File | null>(null);
   const [migBusy, setMigBusy] = useState(false);
   const [migResult, setMigResult] = useState<{
-    products?: { ok: number; errors: number };
+    products?: { ok: number; errors: number; categorized: number };
     customers?: { created: number; updated: number; errors: number };
   } | null>(null);
 
@@ -667,7 +667,7 @@ export function TenantDetailDrawer({
                 <div className="rounded-xl border border-emerald-700 bg-emerald-950/40 p-4 space-y-3">
                   <p className="font-bold text-emerald-300">✅ Migración completada</p>
                   {migResult.products && (
-                    <div className="flex gap-4 text-sm">
+                    <div className="flex gap-6 text-sm">
                       <div>
                         <p className="text-xs uppercase text-slate-500">Productos importados</p>
                         <p className="text-2xl font-bold text-white">{migResult.products.ok.toLocaleString()}</p>
@@ -675,6 +675,12 @@ export function TenantDetailDrawer({
                           <p className="text-xs text-amber-400">{migResult.products.errors} con error</p>
                         )}
                       </div>
+                      {migResult.products.categorized > 0 && (
+                        <div>
+                          <p className="text-xs uppercase text-slate-500">Categorizados IA</p>
+                          <p className="text-2xl font-bold text-violet-400">{migResult.products.categorized.toLocaleString()}</p>
+                        </div>
+                      )}
                     </div>
                   )}
                   {migResult.customers && (

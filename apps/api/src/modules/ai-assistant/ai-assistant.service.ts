@@ -160,6 +160,86 @@ export class AiAssistantService {
         tool: {
           type: 'function',
           function: {
+            name: 'inventario_resumen',
+            description: 'Resumen del inventario: total de productos, cuántos tienen stock, cuántos no tienen precio y cuántos no tienen categoría.',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+        run: async (tenantId) => {
+          const [total, conStock, sinPrecio, sinCategoria] = await Promise.all([
+            this.prisma.product.count({ where: { tenantId } }),
+            this.prisma.product.count({ where: { tenantId, stock: { gt: 0 } } }),
+            this.prisma.product.count({ where: { tenantId, price: 0 } }),
+            this.prisma.product.count({ where: { tenantId, categoryId: null } }),
+          ]);
+          return { total_productos: total, con_stock: conStock, sin_precio: sinPrecio, sin_categoria: sinCategoria };
+        },
+      },
+      {
+        tool: {
+          type: 'function',
+          function: {
+            name: 'productos_sin_precio',
+            description: 'Lista hasta 20 productos con precio en cero que necesitan ser cotizados.',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+        run: async (tenantId) => {
+          const rows = await this.prisma.product.findMany({
+            where: { tenantId, price: 0 },
+            select: { name: true, sku: true, stock: true },
+            take: 20,
+            orderBy: { name: 'asc' },
+          });
+          return { cantidad: rows.length, productos: rows.map((r) => ({ nombre: r.name, sku: r.sku, stock: r.stock })) };
+        },
+      },
+      {
+        tool: {
+          type: 'function',
+          function: {
+            name: 'buscar_producto',
+            description: 'Busca un producto por nombre o código de barras. Devuelve precio, costo, stock y categoría.',
+            parameters: {
+              type: 'object',
+              properties: {
+                nombre: { type: 'string', description: 'Nombre o parte del nombre del producto.' },
+                barcode: { type: 'string', description: 'Código de barras exacto.' },
+              },
+            },
+          },
+        },
+        run: async (tenantId, args) => {
+          const nombre = (args.nombre as string | undefined)?.trim();
+          const barcode = (args.barcode as string | undefined)?.trim();
+          if (!nombre && !barcode) return { error: 'Proporciona un nombre o código de barras.' };
+          const where: Prisma.ProductWhereInput = { tenantId };
+          if (barcode) where.barcode = barcode;
+          else if (nombre) where.name = { contains: nombre, mode: 'insensitive' };
+          const products = await this.prisma.product.findMany({
+            where,
+            select: { name: true, sku: true, barcode: true, price: true, cost: true, stock: true, category: { select: { name: true } } },
+            take: 5,
+          });
+          if (!products.length) return { encontrado: false, mensaje: 'Producto no encontrado.' };
+          return {
+            encontrado: true,
+            productos: products.map((p) => ({
+              nombre: p.name,
+              sku: p.sku,
+              barcode: p.barcode,
+              precio: money(p.price),
+              costo: money(p.cost),
+              stock: p.stock,
+              categoria: p.category?.name ?? 'Sin categoría',
+            })),
+          };
+        },
+      },
+      {
+        tool: {
+          type: 'function',
+          function: {
             name: 'productos_mas_vendidos',
             description: 'Los productos más vendidos (por cantidad) en un rango de fechas.',
             parameters: {
@@ -277,7 +357,7 @@ export class AiAssistantService {
         role: 'system',
         content:
           `Eres "Automatos AI", el asistente del sistema Automatos para comercios en República Dominicana. ` +
-          `Ayudas al dueño y al contador respondiendo sobre su negocio: ventas, inventario, cuentas por cobrar y pagar, y contabilidad.\n` +
+          `Ayudas al dueño y al contador respondiendo sobre su negocio: ventas, inventario, productos, cuentas por cobrar y pagar, y contabilidad.\n` +
           `REGLAS ESTRICTAS:\n` +
           `1. Para CUALQUIER cifra, monto o dato del negocio SIEMPRE llama una herramienta. NUNCA inventes ni estimes números.\n` +
           `2. Llama la herramienta DE INMEDIATO. NUNCA le pidas fechas ni datos al usuario: todos los parámetros son OPCIONALES y por defecto usan el mes actual. Si el usuario dice "este mes", "hoy", o no especifica, llama la herramienta SIN parámetros.\n` +
