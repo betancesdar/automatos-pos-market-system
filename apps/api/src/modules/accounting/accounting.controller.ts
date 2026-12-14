@@ -296,6 +296,27 @@ export class AccountingController {
     return new StreamableFile(buffer);
   }
 
+  // ── Reportes fiscales guardados ──
+  @Get('fiscal-reports')
+  listFiscalReports(@TenantId() tenantId: string, @Query('type') type?: string) {
+    return this.accountingService.listFiscalReports(tenantId, type);
+  }
+
+  @Get('fiscal-reports/:id')
+  getFiscalReport(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.accountingService.getFiscalReport(tenantId, id);
+  }
+
+  @Post('fiscal-reports')
+  saveFiscalReport(@TenantId() tenantId: string, @Body() body: { type: string; year: number; month: number; status?: string; data: Record<string, unknown> }) {
+    return this.accountingService.saveFiscalReport(tenantId, body);
+  }
+
+  @Delete('fiscal-reports/:id')
+  deleteFiscalReport(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.accountingService.deleteFiscalReport(tenantId, id);
+  }
+
   // ── Cierre mensual ──
   @Get('periods')
   listPeriods(@TenantId() tenantId: string) {

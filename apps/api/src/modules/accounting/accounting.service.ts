@@ -686,6 +686,39 @@ export class AccountingService {
     return { buffer: Buffer.from(txt, 'utf8'), filename: `${stamp}.txt`, contentType: 'text/plain; charset=utf-8' };
   }
 
+  // ───────────────────── Reportes fiscales guardados ─────────────────────
+
+  async listFiscalReports(tenantId: string, type?: string) {
+    return this.prisma.fiscalReport.findMany({
+      where: { tenantId, ...(type ? { type } : {}) },
+      orderBy: [{ year: 'desc' }, { month: 'desc' }],
+      select: { id: true, type: true, year: true, month: true, status: true, createdAt: true, updatedAt: true },
+    });
+  }
+
+  async getFiscalReport(tenantId: string, id: string) {
+    const r = await this.prisma.fiscalReport.findFirst({ where: { id, tenantId } });
+    if (!r) throw new NotFoundException('Reporte no encontrado');
+    return r;
+  }
+
+  async saveFiscalReport(tenantId: string, body: { type: string; year: number; month: number; status?: string; data: Record<string, unknown> }) {
+    const { type, year, month, status = 'DRAFT', data } = body;
+    const jsonData = data as Parameters<typeof this.prisma.fiscalReport.create>[0]['data']['data'];
+    return this.prisma.fiscalReport.upsert({
+      where: { tenantId_type_year_month: { tenantId, type, year, month } },
+      create: { tenantId, type, year, month, status, data: jsonData },
+      update: { status, data: jsonData, updatedAt: new Date() },
+    });
+  }
+
+  async deleteFiscalReport(tenantId: string, id: string) {
+    const r = await this.prisma.fiscalReport.findFirst({ where: { id, tenantId } });
+    if (!r) throw new NotFoundException('Reporte no encontrado');
+    await this.prisma.fiscalReport.delete({ where: { id } });
+    return { success: true };
+  }
+
   // ───────────────────── Cierre mensual ─────────────────────
 
   async listPeriods(tenantId: string) {
