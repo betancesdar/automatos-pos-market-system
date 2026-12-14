@@ -260,6 +260,16 @@ export class AccountingController {
     return this.accountingService.itbisSummary(tenantId, y, m);
   }
 
+  @Get('reports/it1-full')
+  it1Full(
+    @TenantId() tenantId: string,
+    @Query('year') year: string,
+    @Query('month') month: string,
+  ) {
+    const { y, m } = parsePeriod(year, month);
+    return this.accountingService.it1FullReport(tenantId, y, m);
+  }
+
   @Get('reports/623')
   retentions(
     @TenantId() tenantId: string,

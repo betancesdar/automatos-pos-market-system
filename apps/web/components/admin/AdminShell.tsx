@@ -65,11 +65,13 @@ export function AdminShell({
   title,
   subtitle,
   actions,
+  breadcrumb,
   children,
 }: {
   title: string;
   subtitle?: string;
   actions?: React.ReactNode;
+  breadcrumb?: { label: string; href?: string }[];
   children: React.ReactNode;
 }) {
   const { user, logout } = useAuth();
@@ -209,6 +211,18 @@ export function AdminShell({
             <div className="flex items-center gap-3">
               <button onClick={() => setMobileOpen(true)} className="rounded-lg border border-slate-200 p-2 text-slate-600 lg:hidden" aria-label="Abrir menú">☰</button>
               <div>
+                {breadcrumb && breadcrumb.length > 0 && (
+                  <nav className="mb-1 flex items-center gap-1 text-xs text-slate-400">
+                    {breadcrumb.map((crumb, i) => (
+                      <span key={i} className="flex items-center gap-1">
+                        {i > 0 && <span>›</span>}
+                        {crumb.href
+                          ? <a href={crumb.href} className="text-indigo-500 hover:underline">{crumb.label}</a>
+                          : <span className="text-slate-500">{crumb.label}</span>}
+                      </span>
+                    ))}
+                  </nav>
+                )}
                 <h2 className="text-xl font-bold tracking-tight text-slate-900">{title}</h2>
                 {subtitle && <p className="text-sm text-slate-500">{subtitle}</p>}
               </div>

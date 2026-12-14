@@ -552,6 +552,82 @@ export class AccountingService {
   }
 
   /**
+   * IT-1 completo con Anexo A — datos estructurados para el formulario interactivo.
+   * Calcula automáticamente las casillas de la declaración mensual de ITBIS.
+   */
+  async it1FullReport(tenantId: string, year: number, month: number) {
+    const { from, to } = monthRange(year, month);
+    const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+
+    const [tenant, salesAll, purchasesAgg, purchasesRet] = await Promise.all([
+      this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, rnc: true, phone: true } }),
+      this.prisma.sale.findMany({
+        where: { tenantId, status: 'COMPLETED', createdAt: { gte: from, lt: to } },
+        select: { ncf: true, total: true, itbis: true, paymentMethod: true, clientRnc: true },
+      }),
+      this.prisma.purchase.aggregate({
+        where: { tenantId, date: { gte: from, lt: to } },
+        _sum: { itbis: true, itbisRetenido: true, isrRetenido: true, total: true },
+        _count: true,
+      }),
+      this.prisma.purchase.aggregate({
+        where: { tenantId, date: { gte: from, lt: to }, itbisRetenido: { gt: 0 } },
+        _sum: { itbisRetenido: true },
+        _count: true,
+      }),
+    ]);
+
+    const salesWithNcf = salesAll.filter((s) => s.ncf);
+
+    const NCF_LABELS: Record<string, string> = {
+      B01: 'Crédito Fiscal', B02: 'Consumidor Final',
+      B14: 'Regímenes Especiales', B15: 'Gubernamental', B16: 'Exportaciones',
+    };
+    const byNcf = new Map<string, { count: number; monto: number; itbis: number }>();
+    for (const s of salesWithNcf) {
+      const prefix = (s.ncf ?? '').slice(0, 3);
+      const e = byNcf.get(prefix) ?? { count: 0, monto: 0, itbis: 0 };
+      byNcf.set(prefix, { count: e.count + 1, monto: e.monto + (s.total - s.itbis), itbis: e.itbis + s.itbis });
+    }
+    const ventasPorNcf = [...byNcf.entries()].map(([prefix, d]) => ({
+      ncf: prefix, descripcion: NCF_LABELS[prefix] ?? prefix,
+      count: d.count, montoFacturado: r2(d.monto), itbis: r2(d.itbis), total: r2(d.monto + d.itbis),
+    }));
+
+    // Casillas IT-1
+    const c10 = r2(sum(salesWithNcf.map((s) => s.total - s.itbis))); // Gravadas 18%
+    const c15 = r2(sum(salesWithNcf.map((s) => s.itbis)));           // ITBIS cobrado 18%
+    const c20 = c15;                                                   // Total ITBIS cobrado
+    const c21 = r2(purchasesAgg._sum.itbis ?? 0);                     // ITBIS compras locales
+    const c25 = c21;                                                   // Total ITBIS deducible
+    const c26 = r2(Math.max(0, c20 - c25));                          // Impuesto previo a pagar
+    const c27 = r2(Math.max(0, c25 - c20));                          // Saldo a favor previo
+    const c33 = r2(purchasesRet._sum.itbisRetenido ?? 0);            // Pagos computables por retenciones
+    const aPagar = r2(Math.max(0, c26 - c33));
+    const c34 = r2(Math.max(0, c27 + c33 - c26));                   // Nuevo saldo a favor
+    const isrRetenido = r2(purchasesAgg._sum.isrRetenido ?? 0);
+
+    return {
+      period: `${year}${String(month).padStart(2, '0')}`,
+      periodoDisplay: `${MESES[month - 1]}/${year}`,
+      fechaLimite: `20/${String(month === 12 ? 1 : month + 1).padStart(2, '0')}/${month === 12 ? year + 1 : year}`,
+      tenant: { name: tenant?.name ?? '', rnc: tenant?.rnc ?? '', phone: tenant?.phone ?? '' },
+      ventas: {
+        total: salesAll.length,
+        withNcf: salesWithNcf.length,
+        sinNcf: salesAll.length - salesWithNcf.length,
+        totalConItbis: r2(sum(salesWithNcf.map((s) => s.total))),
+        totalSinItbis: c10,
+        itbisCobrado: c15,
+      },
+      compras: { count: purchasesAgg._count, itbisAdelantado: c21, itbisRetenido: c33, isrRetenido },
+      ventasPorNcf,
+      casillas: { c10, c15, c20, c21, c25, c26, c27, c33, c34, aPagar },
+    };
+  }
+
+  /**
    * Genera la descarga de un formato DGII (.txt oficial o .xlsx legible).
    * `kind` = '606' | '607' | '608' | 'it1' | '623'.
    */
