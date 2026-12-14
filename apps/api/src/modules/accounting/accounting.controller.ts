@@ -296,6 +296,17 @@ export class AccountingController {
     return new StreamableFile(buffer);
   }
 
+  @Post('reports/it1/export-xlsx')
+  async exportIT1WithEdits(
+    @TenantId() tenantId: string,
+    @Body() body: { year: number; month: number; edits: Record<string, number> },
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { buffer, filename, contentType } = await this.accountingService.exportIT1WithEdits(tenantId, body.year, body.month, body.edits);
+    res.set({ 'Content-Type': contentType, 'Content-Disposition': `attachment; filename="${filename}"` });
+    return new StreamableFile(buffer);
+  }
+
   // ── Reportes fiscales guardados ──
   @Get('fiscal-reports')
   listFiscalReports(@TenantId() tenantId: string, @Query('type') type?: string) {

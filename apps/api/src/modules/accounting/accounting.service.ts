@@ -8,6 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, AuditActor } from '../../common/audit.module';
 import { PaymentMethod, Prisma } from '@prisma/client';
 import { buildSpreadsheet, type SheetColumn } from '../../common/spreadsheet.util';
+import { buildIT1Excel, type IT1ExcelData } from '../../common/it1-excel.util';
 
 /** DGII expense classification codes for Formato 606. */
 export const DGII_EXPENSE_CATEGORIES: Record<string, string> = {
@@ -641,6 +642,31 @@ export class AccountingService {
     const period = `${year}${String(month).padStart(2, '0')}`;
     const stamp = `${kind}_${period}`;
 
+    // IT-1 xlsx: generador propio con dos hojas y formato DGII completo
+    if (kind === 'it1' && format === 'xlsx') {
+      const r = await this.it1FullReport(tenantId, year, month);
+      const c = r.casillas;
+      const ncfMap = new Map(r.ventasPorNcf.map((v) => [v.ncf, v]));
+      const g = (prefix: string) => ({ count: ncfMap.get(prefix)?.count ?? 0, monto: ncfMap.get(prefix)?.total ?? 0 });
+      const excelData: IT1ExcelData = {
+        rnc: r.tenant.rnc, razonSocial: r.tenant.name, nombreComercial: r.tenant.name,
+        telefono: r.tenant.phone, periodo: r.periodoDisplay, fechaLimite: r.fechaLimite,
+        ncf: { b01: g('B01'), b02: g('B02'), b03: g('B03'), b04: g('B04'), b12: g('B12'), b14: g('B14'), b15: g('B15'), b16: g('B16'), otros: { count: 0, monto: 0 } },
+        ventas: { totalConItbis: r.ventas.totalConItbis },
+        retenciones: c.c33,
+        c39TF: 0, c39Monto: 0, c40TF: 0, c40Monto: 0, c44: 0,
+        c2: 0, c3: 0, c4: 0, c5: 0, c8: 0,
+        itbisComprasLocales: c.c21,
+        c11: c.c10, c16: c.c15, c21: c.c20, c22: c.c21, c25: c.c25,
+        c26: c.c26, c27: c.c27, c28: 0, c29: 0, c30: c.c33, c31: 0, c32: 0,
+        c33: Math.max(0, c.c26 - c.c33), c34: c.c34,
+        c35pct: 0, c35: 0, c36pct: 0, c36: 0, c37: 0,
+        totalGeneral: Math.max(0, c.c26 - c.c33),
+      };
+      const buffer = await buildIT1Excel(excelData);
+      return { buffer, filename: `IT1_${period}.xlsx`, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+    }
+
     const build = async (): Promise<{ txt: string; columns: SheetColumn[]; rows: Record<string, unknown>[] }> => {
       switch (kind) {
         case '606': {
@@ -660,14 +686,8 @@ export class AccountingService {
           return { txt: r.txt, columns: COLS_623, rows: r.rows as unknown as Record<string, unknown>[] };
         }
         case 'it1': {
-          const r = await this.itbisSummary(tenantId, year, month);
-          const rows = [
-            { concepto: 'ITBIS cobrado en ventas', monto: r.ventas.itbisCobrado },
-            { concepto: 'ITBIS adelantado en compras', monto: r.compras.itbisAdelantado },
-            { concepto: 'ITBIS retenido', monto: r.compras.itbisRetenido },
-            { concepto: r.balance >= 0 ? 'ITBIS a pagar' : 'Saldo a favor', monto: Math.abs(r.balance) },
-          ];
-          return { txt: r.txt, columns: COLS_IT1, rows };
+          const itbisSummary = await this.itbisSummary(tenantId, year, month);
+          return { txt: itbisSummary.txt, columns: COLS_IT1, rows: [] };
         }
         default:
           throw new BadRequestException('Formato no válido');
@@ -684,6 +704,41 @@ export class AccountingService {
       };
     }
     return { buffer: Buffer.from(txt, 'utf8'), filename: `${stamp}.txt`, contentType: 'text/plain; charset=utf-8' };
+  }
+
+  async exportIT1WithEdits(
+    tenantId: string,
+    year: number,
+    month: number,
+    edits: Record<string, number>,
+  ): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
+    const r = await this.it1FullReport(tenantId, year, month);
+    const c = r.casillas;
+    const period = `${year}${String(month).padStart(2, '0')}`;
+    const ncfMap = new Map(r.ventasPorNcf.map((v) => [v.ncf, v]));
+    const g = (prefix: string) => ({ count: ncfMap.get(prefix)?.count ?? 0, monto: ncfMap.get(prefix)?.total ?? 0 });
+    const n = (k: string) => edits[k] ?? 0;
+    const c33 = Math.max(0, c.c26 - n('c28') - n('c29') - c.c33 - n('c31') - n('c32'));
+    const c34 = Math.max(0, c.c27 + n('c28') + n('c29') + c.c33 + n('c31') + n('c32') - c.c26);
+    const c35 = Math.round(c33 * n('c35pct')) / 100;
+    const c36 = Math.round(c33 * n('c36pct')) / 100;
+    const excelData: IT1ExcelData = {
+      rnc: r.tenant.rnc, razonSocial: r.tenant.name, nombreComercial: r.tenant.name,
+      telefono: r.tenant.phone, periodo: r.periodoDisplay, fechaLimite: r.fechaLimite,
+      ncf: { b01: g('B01'), b02: g('B02'), b03: g('B03'), b04: g('B04'), b12: g('B12'), b14: g('B14'), b15: g('B15'), b16: g('B16'), otros: { count: 0, monto: 0 } },
+      ventas: { totalConItbis: r.ventas.totalConItbis },
+      retenciones: c.c33,
+      c39TF: n('c39TF'), c39Monto: n('c39Monto'), c40TF: n('c40TF'), c40Monto: n('c40Monto'), c44: n('c44'),
+      c2: n('c2'), c3: n('c3'), c4: n('c4'), c5: n('c5'), c8: n('c8'),
+      itbisComprasLocales: c.c21,
+      c11: c.c10, c16: c.c15, c21: c.c20, c22: c.c21, c25: c.c25,
+      c26: c.c26, c27: c.c27, c28: n('c28'), c29: n('c29'), c30: c.c33,
+      c31: n('c31'), c32: n('c32'), c33, c34,
+      c35pct: n('c35pct'), c35, c36pct: n('c36pct'), c36, c37: n('c37'),
+      totalGeneral: c33 + c35 + c36 + n('c37'),
+    };
+    const buffer = await buildIT1Excel(excelData);
+    return { buffer, filename: `IT1_${period}.xlsx`, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
   }
 
   // ───────────────────── Reportes fiscales guardados ─────────────────────

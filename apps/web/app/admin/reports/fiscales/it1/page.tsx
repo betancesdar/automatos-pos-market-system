@@ -189,7 +189,25 @@ export default function PageIT1() {
 
   async function download(fmt: 'txt' | 'xlsx') {
     if (!data) return;
-    await apiDownload(`/accounting/reports/it1/export?year=${data.period.slice(0,4)}&month=${parseInt(data.period.slice(4))}&format=${fmt}`, tenantId, `IT1_${data.period}.${fmt}`);
+    if (fmt === 'xlsx') {
+      const year = parseInt(data.period.slice(0, 4));
+      const month = parseInt(data.period.slice(4));
+      const impersonationToken = typeof window !== 'undefined' ? localStorage.getItem('impersonation_token') : null;
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (impersonationToken) headers['Authorization'] = `Bearer ${impersonationToken}`;
+      const res = await fetch(`/api/proxy/accounting/reports/it1/export-xlsx?tenantId=${encodeURIComponent(tenantId)}`, {
+        method: 'POST', credentials: 'include', headers,
+        body: JSON.stringify({ year, month, edits }),
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `IT1_${data.period}.xlsx`; a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+    await apiDownload(`/accounting/reports/it1/export?year=${data.period.slice(0,4)}&month=${parseInt(data.period.slice(4))}&format=txt`, tenantId, `IT1_${data.period}.txt`);
   }
 
   const e = (k: keyof Edits) => edits[k];
