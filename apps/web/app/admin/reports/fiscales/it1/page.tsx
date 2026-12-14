@@ -18,92 +18,121 @@ interface IT1Data {
   ventasPorNcf: VentaNcf[];
   casillas: { c10: number; c15: number; c20: number; c21: number; c25: number; c26: number; c27: number; c33: number; c34: number; aPagar: number };
 }
+interface SavedReport { id: string; type: string; year: number; month: number; status: string; createdAt: string; updatedAt: string }
 
-interface SavedReport {
-  id: string; type: string; year: number; month: number; status: string; createdAt: string; updatedAt: string;
-}
-
-// Edits manuales que el usuario puede ingresar
 interface Edits {
-  // Anexo A
-  c39TotalFacturado: number; c39Monto: number;
-  c40TotalFacturado: number; c40Monto: number;
+  // Anexo A VII comisionistas (39/40 TF + Monto)
+  c39TF: number; c39Monto: number;
+  c40TF: number; c40Monto: number;
+  // Anexo A VIII datos informativos
   c44: number;
-  // IT-1
-  c2: number; c3: number; c4: number; c5: number; c8extra: number;
-  c27: number; c29saldoAnterior: number; c31pagosACuenta: number; c32compensaciones: number;
+  // IT-1 II no gravadas
+  c2: number; c3: number; c4: number; c5: number; c8: number;
+  // IT-1 III liquidación
+  c28: number; c29: number; c31: number; c32: number;
+  // IT-1 IV penalidades
+  c35pct: number; c36pct: number; c37: number;
 }
 
 const EMPTY_EDITS: Edits = {
-  c39TotalFacturado: 0, c39Monto: 0,
-  c40TotalFacturado: 0, c40Monto: 0,
-  c44: 0,
-  c2: 0, c3: 0, c4: 0, c5: 0, c8extra: 0,
-  c27: 0, c29saldoAnterior: 0, c31pagosACuenta: 0, c32compensaciones: 0,
+  c39TF: 0, c39Monto: 0, c40TF: 0, c40Monto: 0, c44: 0,
+  c2: 0, c3: 0, c4: 0, c5: 0, c8: 0,
+  c28: 0, c29: 0, c31: 0, c32: 0,
+  c35pct: 0, c36pct: 0, c37: 0,
 };
 
-function EditField({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+function EditNum({ value, onChange, pct = false }: { value: number; onChange: (v: number) => void; pct?: boolean }) {
   return (
     <input
-      type="number" min="0" step="0.01"
+      type="number" min="0" step={pct ? '0.01' : '0.01'}
       value={value === 0 ? '' : value}
-      placeholder="0.00"
+      placeholder={pct ? '0.00' : '0.00'}
       onChange={e => onChange(parseFloat(e.target.value) || 0)}
-      className="w-36 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-right text-sm font-semibold text-indigo-800 tabular-nums outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-300"
+      className={`${pct ? 'w-20' : 'w-36'} rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-right text-sm font-semibold text-indigo-800 tabular-nums outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-300`}
     />
   );
 }
 
-function Casilla({ num, label, value, highlight = false, indent = 0, editable = false, onEdit }:
-  { num: number | string; label: string; value: number; highlight?: boolean; indent?: number; editable?: boolean; onEdit?: (v: number) => void }) {
+function Row({ num, label, value, hi = false, indent = 0, editable = false, onEdit, pct = false, suffix = '' }:
+  { num: number | string; label: string; value: number; hi?: boolean; indent?: number; editable?: boolean; onEdit?: (v: number) => void; pct?: boolean; suffix?: string }) {
   return (
-    <div className={`flex items-center gap-3 border-b border-slate-100 py-2.5 ${highlight ? 'bg-indigo-50/60' : 'hover:bg-slate-50/40'}`}
+    <div className={`flex items-center gap-3 border-b border-slate-100 py-2 ${hi ? 'bg-slate-50' : 'hover:bg-slate-50/40'}`}
       style={{ paddingLeft: `${16 + indent * 20}px`, paddingRight: '16px' }}>
       <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">{num}</span>
-      <span className={`flex-1 text-sm ${highlight ? 'font-semibold text-indigo-900' : 'text-slate-600'}`}>{label}</span>
+      <span className={`flex-1 text-sm leading-snug ${hi ? 'font-semibold text-slate-800' : 'text-slate-600'}`}>{label}</span>
       {editable && onEdit ? (
-        <EditField value={value} onChange={onEdit} />
+        <EditNum value={value} onChange={onEdit} pct={pct} />
       ) : (
-        <span className={`w-36 text-right tabular-nums text-sm font-semibold ${highlight ? 'text-indigo-700' : value > 0 ? 'text-slate-900' : 'text-slate-300'}`}>
-          {formatCurrency(value)}
+        <span className={`w-36 text-right tabular-nums text-sm font-semibold ${hi ? 'text-slate-900' : value !== 0 ? 'text-slate-800' : 'text-slate-300'}`}>
+          {pct ? `${value.toFixed(2)}%` : formatCurrency(value)}{suffix}
         </span>
       )}
     </div>
   );
 }
 
-function CasillaDouble({ num, label, totalFacturado, monto, onTF, onMonto }:
-  { num: number; label: string; totalFacturado: number; monto: number; onTF: (v: number) => void; onMonto: (v: number) => void }) {
+function RowDouble({ num, label, tf, monto, onTF, onMonto }:
+  { num: number; label: string; tf: number; monto: number; onTF: (v: number) => void; onMonto: (v: number) => void }) {
   return (
-    <div className="flex items-center gap-3 border-b border-slate-100 py-2.5 px-4 hover:bg-slate-50/40">
+    <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 hover:bg-slate-50/40">
       <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">{num}</span>
-      <span className="flex-1 text-sm text-slate-600">{label}</span>
-      <div className="flex gap-2 items-center">
+      <span className="flex-1 text-sm text-slate-600 leading-snug">{label}</span>
+      <div className="flex gap-3 items-center shrink-0">
         <div className="text-right">
           <p className="text-[10px] text-slate-400 mb-0.5">Total facturado</p>
-          <EditField value={totalFacturado} onChange={onTF} />
+          <EditNum value={tf} onChange={onTF} />
         </div>
         <div className="text-right">
           <p className="text-[10px] text-slate-400 mb-0.5">Monto</p>
-          <EditField value={monto} onChange={onMonto} />
+          <EditNum value={monto} onChange={onMonto} />
         </div>
       </div>
     </div>
   );
 }
 
-function Section({ title, children, defaultOpen = true }: { title: string; children: React.ReactNode; defaultOpen?: boolean }) {
+function RowDouble4({ num, label, local, servicios, importaciones, hi = false }:
+  { num: number; label: string; local: number; servicios: number; importaciones: number; hi?: boolean }) {
+  return (
+    <div className={`flex items-center gap-2 border-b border-slate-100 py-2 px-4 ${hi ? 'bg-slate-50' : 'hover:bg-slate-50/40'}`}>
+      <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">{num}</span>
+      <span className={`flex-1 text-sm leading-snug ${hi ? 'font-semibold text-slate-800' : 'text-slate-600'}`}>{label}</span>
+      {[local, servicios, importaciones, local + servicios + importaciones].map((v, i) => (
+        <span key={i} className={`w-24 text-right tabular-nums text-sm font-semibold ${hi ? 'text-slate-900' : v !== 0 ? 'text-slate-800' : 'text-slate-300'}`}>
+          {formatCurrency(v)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function RowNcf({ num, label, count, monto }: { num: number | string; label: string; count: number; monto: number }) {
+  return (
+    <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 hover:bg-slate-50/40">
+      <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">{num}</span>
+      <span className="flex-1 text-sm text-slate-600 leading-snug">{label}</span>
+      <span className={`w-20 text-right tabular-nums text-sm ${count !== 0 ? 'text-slate-800 font-medium' : 'text-slate-300'}`}>{count}</span>
+      <span className={`w-36 text-right tabular-nums text-sm font-semibold ${monto !== 0 ? 'text-slate-800' : 'text-slate-300'}`}>{formatCurrency(monto)}</span>
+    </div>
+  );
+}
+
+function Sec({ title, children, open: defaultOpen = true }: { title: string; children: React.ReactNode; open?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
       <button onClick={() => setOpen(o => !o)}
-        className="flex w-full items-center justify-between px-5 py-4 text-left hover:bg-slate-50 transition-colors">
+        className="flex w-full items-center justify-between px-5 py-3.5 text-left hover:bg-slate-50 transition-colors">
         <span className="font-semibold text-slate-800">{title}</span>
-        <span className="text-slate-400 text-sm">{open ? '▲' : '▼'}</span>
+        <span className="text-slate-400 text-xs">{open ? '▲' : '▼'}</span>
       </button>
       {open && <div className="border-t border-slate-100">{children}</div>}
     </div>
   );
+}
+
+function SubHeader({ label }: { label: string }) {
+  return <div className="px-4 py-2 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-100">{label}</div>;
 }
 
 export default function PageIT1() {
@@ -129,18 +158,13 @@ export default function PageIT1() {
     setLoading(true);
     try {
       const res = await apiFetch<IT1Data>(`/accounting/reports/it1-full?year=${year}&month=${month}`, tenantId);
-      setData(res);
-      setEdits(EMPTY_EDITS);
-      setTab('anexo');
-      setShowNew(false);
+      setData(res); setEdits(EMPTY_EDITS); setTab('anexo'); setShowNew(false);
     } finally { setLoading(false); }
   }
 
   async function loadSaved(id: string) {
     const r = await apiFetch<{ data: { it1: IT1Data; edits: Edits } }>(`/accounting/fiscal-reports/${id}`, tenantId);
-    setData(r.data.it1);
-    setEdits(r.data.edits ?? EMPTY_EDITS);
-    setTab('anexo');
+    setData(r.data.it1); setEdits(r.data.edits ?? EMPTY_EDITS); setTab('anexo');
   }
 
   async function saveReport(status: 'DRAFT' | 'FINAL') {
@@ -149,7 +173,7 @@ export default function PageIT1() {
     try {
       await apiFetch('/accounting/fiscal-reports', tenantId, {
         method: 'POST',
-        body: JSON.stringify({ type: 'IT1', year: data.period.slice(0, 4) as unknown as number, month: parseInt(data.period.slice(4)), status, data: { it1: data, edits } }),
+        body: JSON.stringify({ type: 'IT1', year: parseInt(data.period.slice(0, 4)), month: parseInt(data.period.slice(4)), status, data: { it1: data, edits } }),
       });
       const updated = await apiFetch<SavedReport[]>('/accounting/fiscal-reports?type=IT1', tenantId);
       setSavedReports(updated);
@@ -160,34 +184,50 @@ export default function PageIT1() {
     if (!confirm('¿Eliminar este reporte?')) return;
     await apiFetch(`/accounting/fiscal-reports/${id}`, tenantId, { method: 'DELETE' });
     setSavedReports(s => s.filter(r => r.id !== id));
-    setData(null);
-    setEdits(EMPTY_EDITS);
+    setData(null); setEdits(EMPTY_EDITS);
   }
 
   async function download(fmt: 'txt' | 'xlsx') {
     if (!data) return;
-    await apiDownload(`/accounting/reports/it1/export?year=${data.period.slice(0,4)}&month=${parseInt(data.period.slice(4))}&format=${fmt}`, tenantId,
-      `IT1_${data.period}.${fmt}`);
+    await apiDownload(`/accounting/reports/it1/export?year=${data.period.slice(0,4)}&month=${parseInt(data.period.slice(4))}&format=${fmt}`, tenantId, `IT1_${data.period}.${fmt}`);
   }
 
   const e = (k: keyof Edits) => edits[k];
-  const setE = (k: keyof Edits) => (v: number) => setEdits(prev => ({ ...prev, [k]: v }));
+  const setE = (k: keyof Edits) => (v: number) => setEdits(p => ({ ...p, [k]: v }));
 
-  // Recálculo de casillas con edits
+  // ── Cálculos con edits ──────────────────────────────────────────────────
   const c = data?.casillas;
-  const noGravadas = c ? (edits.c2 + edits.c3 + edits.c4 + edits.c5 + edits.c8extra) : 0;
-  const c20 = c ? c.c20 : 0;
-  const c25 = c ? c.c25 : 0;
-  const c26calc = Math.max(0, c20 - c25);
-  const c27calc = Math.max(0, c25 - c20);
-  const c29retenciones = c ? c.c33 : 0;
-  const c29saldo = edits.c29saldoAnterior;
-  const c31 = edits.c31pagosACuenta;
-  const c32 = edits.c32compensaciones;
-  const c27edit = edits.c27;
-  const diferencia = Math.max(0, c26calc - c27edit - c29retenciones - c29saldo - c31 - c32);
-  const nuevoSaldo = Math.max(0, c27calc + c27edit + c29saldo + c31 + c32 - c26calc);
-  const aPagar = diferencia;
+  const d = data;
+
+  // Anexo A: comisionistas
+  const c41TF = e('c39TF') + e('c40TF');
+  const c42Monto = e('c39Monto') + e('c40Monto');
+
+  // IT-1 casillas por sección del Excel
+  const it1_c9 = e('c2') + e('c3') + e('c4') + e('c5') + e('c8');   // total no gravadas
+  const it1_c11 = c?.c10 ?? 0;    // operaciones gravadas 18%
+  const it1_c10 = it1_c11;        // total gravadas (solo 18% actualmente)
+  const it1_c16 = c?.c15 ?? 0;    // ITBIS cobrado 18%
+  const it1_c21 = c?.c20 ?? 0;    // Total ITBIS cobrado
+  const it1_c22 = c?.c21 ?? 0;    // ITBIS pagado compras locales (Anexo A c56)
+  const it1_c25 = it1_c22;        // Total ITBIS deducible
+  const it1_c26 = Math.max(0, it1_c21 - it1_c25);  // Impuesto a pagar
+  const it1_c27 = Math.max(0, it1_c25 - it1_c21);  // Saldo a favor
+  const it1_c30 = c?.c33 ?? 0;   // Total pagos computables por retenciones (Anexo A c33)
+  const it1_c33 = Math.max(0, it1_c26 - e('c28') - e('c29') - it1_c30 - e('c31') - e('c32'));
+  const it1_c34 = Math.max(0, it1_c27 + e('c28') + e('c29') + it1_c30 + e('c31') + e('c32') - it1_c26);
+  // Penalidades
+  const it1_c35 = Math.round(it1_c33 * e('c35pct')) / 100;
+  const it1_c36 = Math.round(it1_c33 * e('c36pct')) / 100;
+  // Total general
+  const totalGeneral = it1_c33 + it1_c35 + it1_c36 + e('c37');
+
+  // NCF lookup helper for Anexo A Section II
+  function ncfRow(prefix: string) {
+    const f = d?.ventasPorNcf.find(v => v.ncf === prefix);
+    return { count: f?.count ?? 0, monto: f?.total ?? 0 };
+  }
+  const ncfTotal = { count: d?.ventas.withNcf ?? 0, monto: d?.ventas.totalConItbis ?? 0 };
 
   return (
     <AdminShell
@@ -195,7 +235,7 @@ export default function PageIT1() {
       subtitle="Declaración mensual de ITBIS con Anexo A — presenta en la DGII el día 20."
       breadcrumb={[{ label: 'Reportes', href: '/admin/reports' }, { label: 'Fiscales', href: '/admin/reports/fiscales' }, { label: 'IT-1' }]}
     >
-      {/* Lista de reportes guardados */}
+      {/* ── Lista de reportes guardados ───────────────────────────────── */}
       {savedReports.length > 0 && !data && (
         <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
           <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
@@ -217,7 +257,7 @@ export default function PageIT1() {
             <tbody className="divide-y divide-slate-50">
               {savedReports.map(r => (
                 <tr key={r.id} className="hover:bg-slate-50/60">
-                  <td className="px-5 py-3 font-semibold text-slate-900">{MESES[r.month - 1]} {r.year}</td>
+                  <td className="px-5 py-3 font-semibold">{MESES[r.month - 1]} {r.year}</td>
                   <td className="px-5 py-3">
                     <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${r.status === 'FINAL' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
                       {r.status === 'FINAL' ? '✓ Finalizado' : '✎ Borrador'}
@@ -238,13 +278,15 @@ export default function PageIT1() {
         </div>
       )}
 
-      {/* Modal nuevo reporte / selector período cuando no hay guardados o se pide nuevo */}
-      {(!data && (savedReports.length === 0 || showNew)) && (
+      {/* ── Modal nuevo reporte ───────────────────────────────────────── */}
+      {!data && (savedReports.length === 0 || showNew) && (
         <div className={showNew ? 'fixed inset-0 z-50 flex items-center justify-center bg-black/40' : ''}>
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-xl w-full max-w-sm mx-auto">
-            {showNew && <button onClick={() => setShowNew(false)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-xl">×</button>}
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Nuevo reporte</h3>
-            <p className="text-sm text-slate-500 mb-6">Selecciona el año y mes para generar tu IT-1 y Anexo A.</p>
+          <div className="relative rounded-2xl border border-slate-200 bg-white p-8 shadow-xl w-full max-w-sm mx-auto">
+            {showNew && (
+              <button onClick={() => setShowNew(false)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-xl leading-none">×</button>
+            )}
+            <h3 className="text-xl font-bold text-slate-900 mb-1">Nuevo reporte IT-1</h3>
+            <p className="text-sm text-slate-500 mb-6">Selecciona el año y mes para generar el Anexo A e IT-1.</p>
             <div className="space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-500">Año</label>
@@ -269,14 +311,14 @@ export default function PageIT1() {
         </div>
       )}
 
-      {/* Formulario del reporte */}
+      {/* ── Formulario ───────────────────────────────────────────────── */}
       {data && (
         <>
           {/* Barra de acciones */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-sm">
             <div className="flex items-center gap-3">
               <button onClick={() => { setData(null); setEdits(EMPTY_EDITS); }}
-                className="text-sm text-indigo-500 hover:underline">← Volver a IT-1</button>
+                className="text-sm text-indigo-500 hover:underline">← Volver al IT-1</button>
               <span className="text-slate-300">|</span>
               <span className="font-semibold text-slate-800">IT-1 — {data.periodoDisplay}</span>
             </div>
@@ -294,29 +336,20 @@ export default function PageIT1() {
             </div>
           </div>
 
-          {/* Resumen ejecutivo */}
+          {/* Resumen */}
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="text-xs uppercase tracking-wide text-slate-400">Período</p>
-              <p className="mt-1.5 text-lg font-bold text-slate-900">{data.periodoDisplay}</p>
-              <p className="text-xs text-red-500">Vence: {data.fechaLimite}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="text-xs uppercase tracking-wide text-slate-400">ITBIS Cobrado</p>
-              <p className="mt-1.5 text-2xl font-bold tabular-nums text-emerald-600">{formatCurrency(c20)}</p>
-              <p className="text-xs text-slate-400">{data.ventas.withNcf} ventas con NCF</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="text-xs uppercase tracking-wide text-slate-400">ITBIS Deducible</p>
-              <p className="mt-1.5 text-2xl font-bold tabular-nums text-orange-600">{formatCurrency(c25)}</p>
-              <p className="text-xs text-slate-400">{data.compras.count} compras</p>
-            </div>
-            <div className={`rounded-xl border p-4 shadow-sm ${aPagar > 0 ? 'border-red-200 bg-red-50' : 'border-emerald-200 bg-emerald-50'}`}>
-              <p className="text-xs uppercase tracking-wide text-slate-500">{aPagar > 0 ? 'A Pagar' : 'Saldo a Favor'}</p>
-              <p className={`mt-1.5 text-2xl font-bold tabular-nums ${aPagar > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
-                {formatCurrency(aPagar > 0 ? aPagar : nuevoSaldo)}
-              </p>
-            </div>
+            {[
+              { label: 'Período', value: data.periodoDisplay, sub: `Vence: ${data.fechaLimite}`, color: 'text-slate-900' },
+              { label: 'ITBIS Cobrado', value: formatCurrency(it1_c21), sub: `${data.ventas.withNcf} ventas con NCF`, color: 'text-emerald-600' },
+              { label: 'ITBIS Deducible', value: formatCurrency(it1_c25), sub: `${data.compras.count} compras`, color: 'text-orange-600' },
+              { label: totalGeneral > 0 ? 'A Pagar' : 'Saldo a Favor', value: formatCurrency(Math.abs(totalGeneral > 0 ? totalGeneral : it1_c34)), sub: totalGeneral > 0 ? 'Pagar en DGII antes del día 20' : 'Acreditar al próximo período', color: totalGeneral > 0 ? 'text-red-600' : 'text-emerald-700' },
+            ].map(card => (
+              <div key={card.label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <p className="text-xs uppercase tracking-wide text-slate-400">{card.label}</p>
+                <p className={`mt-1.5 text-xl font-bold tabular-nums ${card.color}`}>{card.value}</p>
+                <p className="text-xs text-slate-400 mt-0.5">{card.sub}</p>
+              </div>
+            ))}
           </div>
 
           {/* Tabs */}
@@ -329,124 +362,20 @@ export default function PageIT1() {
             ))}
           </div>
 
-          <div className="text-xs flex items-center gap-2 text-slate-400">
+          <div className="flex items-center gap-2 text-xs text-slate-400">
             <span className="inline-block h-3 w-3 rounded bg-indigo-100 border border-indigo-200"></span>
             Campos con fondo azul son editables — ingresa valores manualmente
           </div>
 
-          {/* ═══════════ ANEXO A ═══════════ */}
+          {/* ═══════════════════════ ANEXO A ═══════════════════════════ */}
           {tab === 'anexo' && (
-            <div className="space-y-4">
-              <Section title="I. Datos generales">
+            <div className="space-y-3">
+              <Sec title="I. Datos generales">
                 <div className="grid grid-cols-2 gap-4 p-5 md:grid-cols-3">
                   {[
-                    { label: 'RNC/Cédula', value: data.tenant.rnc },
+                    { label: 'RNC/Cédula', value: data.tenant.rnc || '—' },
                     { label: 'Razón Social / Nombre Comercial', value: data.tenant.name },
                     { label: 'Teléfono', value: data.tenant.phone || '—' },
-                    { label: 'Período (Mes/Año)', value: data.periodoDisplay },
-                    { label: 'Fecha límite de presentación', value: data.fechaLimite },
-                    { label: 'Tipo de declaración', value: 'Normal' },
-                  ].map(f => (
-                    <div key={f.label}>
-                      <p className="text-xs text-slate-400 mb-0.5">{f.label}</p>
-                      <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">{f.value}</p>
-                    </div>
-                  ))}
-                </div>
-              </Section>
-
-              <Section title="II. Operaciones del 607 por tipo de NCF">
-                <div className="p-5">
-                  {data.ventasPorNcf.length === 0 ? (
-                    <p className="text-sm text-slate-400">Sin ventas con comprobante en este período.</p>
-                  ) : (
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-slate-100 text-left text-xs uppercase text-slate-400">
-                          <th className="pb-2">NCF</th><th className="pb-2">Descripción</th>
-                          <th className="pb-2 text-right">Operaciones</th><th className="pb-2 text-right">Monto neto</th>
-                          <th className="pb-2 text-right">ITBIS</th><th className="pb-2 text-right">Total</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-50">
-                        {data.ventasPorNcf.map(v => (
-                          <tr key={v.ncf}>
-                            <td className="py-2.5 font-mono font-bold text-indigo-600">{v.ncf}</td>
-                            <td className="py-2.5 text-slate-700">{v.descripcion}</td>
-                            <td className="py-2.5 text-right tabular-nums">{v.count}</td>
-                            <td className="py-2.5 text-right tabular-nums">{formatCurrency(v.montoFacturado)}</td>
-                            <td className="py-2.5 text-right tabular-nums text-emerald-600">{formatCurrency(v.itbis)}</td>
-                            <td className="py-2.5 text-right tabular-nums font-semibold">{formatCurrency(v.total)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot className="border-t-2 border-slate-200">
-                        <tr className="font-bold text-xs uppercase text-slate-600">
-                          <td colSpan={2} className="py-2.5">11 — TOTAL DE OPERACIONES</td>
-                          <td className="py-2.5 text-right">{data.ventas.withNcf}</td>
-                          <td className="py-2.5 text-right">{formatCurrency(data.ventas.totalSinItbis)}</td>
-                          <td className="py-2.5 text-right text-emerald-600">{formatCurrency(c!.c15)}</td>
-                          <td className="py-2.5 text-right">{formatCurrency(data.ventas.totalConItbis)}</td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  )}
-                </div>
-              </Section>
-
-              <Section title="III. Operaciones del 607 por tipo de venta">
-                <Casilla num={19} label="TOTAL DE OPERACIONES — Ventas de bienes y servicios gravados" value={data.ventas.totalConItbis} />
-              </Section>
-
-              <Section title="IV. Operaciones del 607 por tipo de ingreso">
-                <Casilla num="01" label="Ingresos por operaciones de ventas de bienes y servicios" value={data.ventas.totalConItbis} />
-                <Casilla num={26} label="TOTAL DE OPERACIONES POR TIPO DE INGRESO" value={data.ventas.totalConItbis} highlight />
-              </Section>
-
-              <Section title="V. Pagos computables por retenciones/percepción">
-                <Casilla num={33} label="TOTAL PAGOS COMPUTABLE POR RETENCIÓN/PERCEPCIÓN" value={c!.c33} highlight />
-              </Section>
-
-              <Section title="VI. Operaciones de constructoras" defaultOpen={false}>
-                <Casilla num={38} label="Operaciones no sujetas a ITBIS por servicios de construcción" value={0} />
-              </Section>
-
-              <Section title="VII. Operaciones de comisionistas">
-                <div className="px-4 py-2 bg-slate-50 text-xs text-slate-400 border-b border-slate-100">
-                  OPERACIONES · TOTAL FACTURADO · MONTO
-                </div>
-                <CasillaDouble num={39} label="Venta de bienes por comisión"
-                  totalFacturado={e('c39TotalFacturado')} monto={e('c39Monto')}
-                  onTF={setE('c39TotalFacturado')} onMonto={setE('c39Monto')} />
-                <CasillaDouble num={40} label="Venta de servicios en nombre de terceros"
-                  totalFacturado={e('c40TotalFacturado')} monto={e('c40Monto')}
-                  onTF={setE('c40TotalFacturado')} onMonto={setE('c40Monto')} />
-                <Casilla num={41} label="Total de operaciones comisionistas" value={e('c39TotalFacturado') + e('c40TotalFacturado')} highlight />
-                <Casilla num={42} label="Operaciones no sujetas a ITBIS por comisiones" value={e('c39Monto') + e('c40Monto')} />
-              </Section>
-
-              <Section title="VIII. Datos informativos">
-                <Casilla num={43} label="Total notas de crédito emitidas con más de 30 días (Art. 338 CT)" value={0} />
-                <Casilla num={44} label="Total facturas en comprobantes para regímenes especiales (Proviene del formato 606)"
-                  value={e('c44')} editable onEdit={setE('c44')} />
-              </Section>
-
-              <Section title="IX. ITBIS Pagado">
-                <Casilla num={48} label="ITBIS NO DEDUCIBLE" value={0} />
-                <Casilla num={52} label="ITBIS DEDUCIBLE NO SUJETO A PROPORCIONALIDAD" value={0} />
-                <Casilla num={56} label="ITBIS DEDUCIBLE (pagado en compras locales)" value={c!.c21} highlight />
-              </Section>
-            </div>
-          )}
-
-          {/* ═══════════ IT-1 ═══════════ */}
-          {tab === 'it1' && (
-            <div className="space-y-4">
-              <Section title="I. Datos generales">
-                <div className="grid grid-cols-2 gap-4 p-5 md:grid-cols-3">
-                  {[
-                    { label: 'RNC/Cédula', value: data.tenant.rnc },
-                    { label: 'Razón Social', value: data.tenant.name },
                     { label: 'Período (Mes/Año)', value: data.periodoDisplay },
                     { label: 'Fecha límite', value: data.fechaLimite },
                     { label: 'Tipo de declaración', value: 'Normal' },
@@ -457,84 +386,310 @@ export default function PageIT1() {
                     </div>
                   ))}
                 </div>
-              </Section>
+              </Sec>
 
-              <Section title="II. Ingreso por operaciones">
-                <div className="px-4 py-2 bg-slate-50 text-xs font-semibold uppercase text-slate-500 border-b border-slate-100">A) NO GRAVADAS</div>
-                <Casilla num={1} label="Ingresos por exportaciones de bienes (Art. 342 CT)" value={0} />
-                <Casilla num={2} label="Ingresos por exportaciones de bienes según Art. 342 CT" value={e('c2')} editable onEdit={setE('c2')} />
-                <Casilla num={3} label="Ingresos por exportaciones de servicios según Art. 344 CT y Art. 14. Reglamento 293-11" value={e('c3')} editable onEdit={setE('c3')} />
-                <Casilla num={4} label="Ingresos por ventas locales de bienes o servicios exentos Art 343 y Art 344 CT" value={e('c4')} editable onEdit={setE('c4')} />
-                <Casilla num={5} label="Ingresos por ventas de bienes o servicios exentos por destino" value={e('c5')} editable onEdit={setE('c5')} />
-                <Casilla num={6} label="No sujetas a ITBIS por servicios de construcción" value={0} />
-                <Casilla num={7} label="No sujetas a ITBIS por comisiones" value={0} />
-                <Casilla num={8} label="Ingresos por ventas locales de bienes exentos según Art. 343 CT" value={e('c8extra')} editable onEdit={setE('c8extra')} />
-                <Casilla num={9} label="TOTAL DE INGRESOS POR OPERACIONES NO GRAVADAS" value={noGravadas} highlight />
-                <div className="px-4 py-2 bg-slate-50 text-xs font-semibold uppercase text-slate-500 border-t border-b border-slate-100">B) GRAVADAS</div>
-                <Casilla num={10} label="Operaciones gravadas al 18% — ventas locales" value={c!.c10} highlight />
-                <Casilla num={11} label="Operaciones gravadas al 16% (Ley No. 690-16)" value={0} />
-                <Casilla num={12} label="Operaciones gravadas al 9% (Ley No. 690-16)" value={0} />
-                <Casilla num={13} label="Operaciones gravadas al 8% (Ley No. 690-16)" value={0} />
-                <Casilla num={14} label="Operaciones gravadas por ventas de activos depreciables (Cat. 2 y 5)" value={0} />
-              </Section>
+              <Sec title="II. Operaciones reportadas en el 607, Libro de ventas y factura electrónica (E-NCF) por tipo de NCF">
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0"></span>
+                  <span className="flex-1 text-xs font-semibold uppercase text-slate-400">OPERACIONES</span>
+                  <span className="w-20 text-right text-xs font-semibold uppercase text-slate-400">Cantidad</span>
+                  <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Monto</span>
+                </div>
+                {[
+                  { num: 1, label: 'Comprobantes válidos para crédito fiscal (01 y 31)', prefix: 'B01' },
+                  { num: 2, label: 'Comprobantes consumo (02 y 32)', prefix: 'B02' },
+                  { num: 3, label: 'Comprobantes nota de débito (03 y 33)', prefix: 'B03' },
+                  { num: 4, label: 'Comprobantes nota de crédito (04 y 34)', prefix: 'B04' },
+                  { num: 5, label: 'Comprobantes registro único de ingresos (12)', prefix: 'B12' },
+                  { num: 6, label: 'Comprobantes registro regímenes especiales (14 y 44)', prefix: 'B14' },
+                  { num: 7, label: 'Comprobantes gubernamentales (15 y 45)', prefix: 'B15' },
+                  { num: 8, label: 'Comprobantes para exportaciones (16 y 46)', prefix: 'B16' },
+                ].map(r => {
+                  const d2 = ncfRow(r.prefix);
+                  return <RowNcf key={r.num} num={r.num} label={r.label} count={d2.count} monto={d2.monto} />;
+                })}
+                <RowNcf num={9} label="Otras operaciones (Positivas)" count={0} monto={0} />
+                <RowNcf num={10} label="Otras operaciones (Negativas)" count={0} monto={0} />
+                <div className="flex items-center gap-3 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">11</span>
+                  <span className="flex-1 text-sm font-semibold text-slate-800">TOTAL DE OPERACIONES</span>
+                  <span className="w-20 text-right tabular-nums text-sm font-bold text-slate-900">{ncfTotal.count}</span>
+                  <span className="w-36 text-right tabular-nums text-sm font-bold text-slate-900">{formatCurrency(ncfTotal.monto)}</span>
+                </div>
+              </Sec>
 
-              <Section title="III. Liquidación del ITBIS">
-                <Casilla num={15} label="ITBIS cobrado (18% de la casilla 10)" value={c!.c15} highlight />
-                <Casilla num={16} label="ITBIS cobrado (16% de la casilla 11)" value={0} />
-                <Casilla num={17} label="ITBIS cobrado (9%, Ley No. 690-16)" value={0} />
-                <Casilla num={18} label="ITBIS cobrado (8%, Ley No. 690-16)" value={0} />
-                <Casilla num={19} label="ITBIS cobrado por ventas de activos depreciables" value={0} />
-                <Casilla num={20} label="TOTAL ITBIS COBRADO" value={c20} highlight />
-                <Casilla num={21} label="ITBIS pagado en compras locales (Casilla 56 del Anexo A)" value={c25} />
-                <Casilla num={22} label="ITBIS pagado por servicios deducibles" value={0} />
-                <Casilla num={23} label="ITBIS pagado en importaciones" value={0} />
-                <Casilla num={24} label="TOTAL ITBIS DEDUCIBLE" value={c25} highlight />
-                <Casilla num={25} label="Impuesto a pagar (casillas 20 − 24, si positivo)" value={c26calc} />
-                <Casilla num={26} label="Saldo a favor (casillas 24 − 20, si positivo)" value={c27calc} />
-                <Casilla num={27} label="Saldo compensables autorizados (otros impuestos) y/o reembolso" value={e('c27')} editable onEdit={setE('c27')} />
-                <Casilla num={28} label="Diferencia a pagar" value={Math.max(0, c26calc - e('c27'))} />
-                <Casilla num={29} label="Saldo a favor anterior" value={e('c29saldoAnterior')} editable onEdit={setE('c29saldoAnterior')} />
-                <Casilla num={30} label="Total de pagos computables por retenciones (Casilla 33 del Anexo A)" value={c29retenciones} />
-                <Casilla num={31} label="Total de pagos computables a cuenta" value={e('c31pagosACuenta')} editable onEdit={setE('c31pagosACuenta')} />
-                <Casilla num={32} label="Compensaciones y/o reembolso autorizados" value={e('c32compensaciones')} editable onEdit={setE('c32compensaciones')} />
-                <Casilla num={33} label="Diferencia a pagar" value={diferencia} highlight />
-                <Casilla num={34} label="NUEVO SALDO A FAVOR" value={nuevoSaldo} highlight />
-              </Section>
+              <Sec title="III. Operaciones reportadas en el 607, Libro de ventas y factura electrónica (E-NCF) por tipo de venta (Monto total incluyendo impuestos)">
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0"></span>
+                  <span className="flex-1 text-xs font-semibold uppercase text-slate-400">OPERACIONES</span>
+                  <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Monto</span>
+                </div>
+                <Row num={12} label="Efectivo" value={0} />
+                <Row num={13} label="Cheque / Transferencia" value={0} />
+                <Row num={14} label="Tarjeta débito / crédito" value={0} />
+                <Row num={15} label="A crédito" value={0} />
+                <Row num={16} label="Bonos o certificado de regalo" value={0} />
+                <Row num={17} label="Permutas" value={0} />
+                <Row num={18} label="Otras formas de venta" value={0} />
+                <Row num={19} label="TOTAL DE OPERACIONES" value={data.ventas.totalConItbis} hi />
+              </Sec>
 
-              <Section title="IV. Penalidades" defaultOpen={false}>
-                <Casilla num="Rec." label="Recargos por mora" value={0} />
-                <Casilla num="Int." label="Intereses indemnizatorios" value={0} />
-                <Casilla num="San." label="Sanciones" value={0} />
-              </Section>
+              <Sec title="IV. Operaciones reportadas en el 607, Libro de ventas y factura electrónica (E-NCF) por tipo de ingreso">
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0"></span>
+                  <span className="flex-1 text-xs font-semibold uppercase text-slate-400">OPERACIONES</span>
+                  <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Monto</span>
+                </div>
+                <Row num={20} label="Ingreso por operaciones (No Financieros)" value={data.ventas.totalConItbis} />
+                <Row num={21} label="Ingresos financieros" value={0} />
+                <Row num={22} label="Ingresos Extraordinarios" value={0} />
+                <Row num={23} label="Ingresos por arrendamiento" value={0} />
+                <Row num={24} label="Ingresos por ventas de activos depreciables" value={0} />
+                <Row num={25} label="Otros ingresos" value={0} />
+                <Row num={26} label="TOTAL DE OPERACIONES" value={data.ventas.totalConItbis} hi />
+              </Sec>
 
-              <Section title="V. Monto a pagar — ITBIS Retenido/Percibido" defaultOpen={false}>
-                <Casilla num={35} label="Servicios sujetos a retención a persona física" value={0} />
-                <Casilla num={36} label="Servicios sujetos a retención a entidades no lucrativas" value={0} />
-                <Casilla num={37} label="Servicios sujetos a retención a contribuyentes sociedades" value={0} />
-                <Casilla num={38} label="Bienes o servicios sujetos a retención a contribuyentes acogidos al RST" value={0} />
-                <Casilla num={39} label="Total bienes o servicios RST" value={0} highlight />
-                <Casilla num={40} label="ITBIS retenido RST (18% casilla 38)" value={0} />
-                <Casilla num={41} label="Total ITBIS percibido en venta" value={0} />
-              </Section>
+              <Sec title="V. Pagos computables por retenciones/percepción">
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0"></span>
+                  <span className="flex-1 text-xs font-semibold uppercase text-slate-400">OPERACIONES</span>
+                  <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Monto</span>
+                </div>
+                <Row num={27} label="Pagos computables por retenciones (Norma No. 08-04)" value={0} />
+                <Row num={28} label="Pagos computables por ventas de pasajes de transporte aéreo (Norma No. 02-05) (BSP-IATA)" value={0} />
+                <Row num={29} label="Pagos computables por otras retenciones (Norma No. 02-05)" value={data.compras.itbisRetenido} />
+                <Row num={30} label="Pagos computables por ventas de paquetes de alojamiento y ocupación" value={0} />
+                <Row num={31} label="Crédito por retención realizada por entidades del estado" value={0} />
+                <Row num={32} label="Pagos computables por ITBIS percibido" value={0} />
+                <Row num={33} label="TOTAL PAGOS COMPUTABLE POR RETENCIÓN/PERCEPCIÓN" value={it1_c30} hi />
+              </Sec>
 
-              <Section title="VI. Total general">
-                <Casilla num={99} label="Total general (monto final a pagar a la DGII)" value={aPagar} highlight />
-              </Section>
+              <Sec title="VI. Operaciones de constructoras" open={false}>
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0"></span>
+                  <span className="flex-1 text-xs font-semibold uppercase text-slate-400">OPERACIONES</span>
+                  <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Total facturado</span>
+                  <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Monto</span>
+                </div>
+                {[
+                  { num: 34, label: 'Dirección técnica (Art. 4 Norma 07-07)' },
+                  { num: 35, label: 'Contrato de administración (Art. 4 Párrafo I, Norma 07-07)' },
+                  { num: 36, label: 'Asesorías/Honorarios' },
+                ].map(r => (
+                  <div key={r.num} className="flex items-center gap-3 border-b border-slate-100 py-2 px-4">
+                    <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">{r.num}</span>
+                    <span className="flex-1 text-sm text-slate-600">{r.label}</span>
+                    <span className="w-36 text-right text-sm text-slate-300 tabular-nums">{formatCurrency(0)}</span>
+                    <span className="w-36 text-right text-sm text-slate-300 tabular-nums">{formatCurrency(0)}</span>
+                  </div>
+                ))}
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">37</span>
+                  <span className="flex-1 text-sm font-semibold text-slate-800">Total operaciones constructoras</span>
+                  <span className="w-36 text-right text-sm font-bold text-slate-300 tabular-nums">{formatCurrency(0)}</span>
+                  <span className="w-36 text-right text-sm font-bold text-slate-300 tabular-nums">{formatCurrency(0)}</span>
+                </div>
+                <Row num={38} label="Operaciones no sujetas a ITBIS por servicios de construcción" value={0} />
+              </Sec>
 
-              {/* Alerta final */}
-              <div className={`rounded-xl border p-5 ${aPagar > 0 ? 'border-red-200 bg-red-50' : 'border-emerald-200 bg-emerald-50'}`}>
+              <Sec title="VII. Operaciones de comisionistas">
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0"></span>
+                  <span className="flex-1 text-xs font-semibold uppercase text-slate-400">OPERACIONES</span>
+                  <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Total facturado</span>
+                  <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Monto</span>
+                </div>
+                <RowDouble num={39} label="Venta de bienes por comisión"
+                  tf={e('c39TF')} monto={e('c39Monto')} onTF={setE('c39TF')} onMonto={setE('c39Monto')} />
+                <RowDouble num={40} label="Venta de servicios en nombre de terceros"
+                  tf={e('c40TF')} monto={e('c40Monto')} onTF={setE('c40TF')} onMonto={setE('c40Monto')} />
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">41</span>
+                  <span className="flex-1 text-sm font-semibold text-slate-800">Total de operaciones comisionistas</span>
+                  <span className="w-36 text-right text-sm font-bold text-slate-900 tabular-nums">{formatCurrency(c41TF)}</span>
+                  <span className="w-36 text-right text-sm font-bold text-slate-900 tabular-nums">{formatCurrency(c42Monto)}</span>
+                </div>
+                <Row num={42} label="Operaciones no sujetas a ITBIS por comisiones" value={c42Monto} />
+              </Sec>
+
+              <Sec title="VIII. Datos informativos">
+                <Row num={43} label="Total notas de crédito emitidas con más de treinta (30) días desde la facturación (Art. 338 CT)" value={0} />
+                <Row num={44} label="Total facturas en comprobantes fiscales para regímenes especiales (Proviene del formato 606)"
+                  value={e('c44')} editable onEdit={setE('c44')} />
+              </Sec>
+
+              <Sec title="IX. ITBIS Pagado">
+                <div className="flex items-center gap-2 border-b border-slate-100 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0"></span>
+                  <span className="flex-1 text-xs font-semibold uppercase text-slate-400">OPERACIONES</span>
+                  <span className="w-24 text-right text-xs font-semibold uppercase text-slate-400">Compras locales</span>
+                  <span className="w-24 text-right text-xs font-semibold uppercase text-slate-400">Servicios</span>
+                  <span className="w-24 text-right text-xs font-semibold uppercase text-slate-400">Importaciones</span>
+                  <span className="w-24 text-right text-xs font-semibold uppercase text-slate-400">Total</span>
+                </div>
+                <SubHeader label="A) No deducible (llevado al costo / gasto)" />
+                <RowDouble4 num={45} label="En operaciones de productores de bienes o servicios exentos" local={0} servicios={0} importaciones={0} />
+                <RowDouble4 num={46} label="A incluir en activos (categoría 1)" local={0} servicios={0} importaciones={0} />
+                <RowDouble4 num={47} label="Otros ITBIS pagados no deducibles" local={0} servicios={0} importaciones={0} />
+                <RowDouble4 num={48} label="TOTAL ITBIS NO DEDUCIBLES" local={0} servicios={0} importaciones={0} hi />
+                <SubHeader label="B) Deducible" />
+                <RowDouble4 num={49} label="En la producción y/o venta de bienes exportados" local={0} servicios={0} importaciones={0} />
+                <RowDouble4 num={50} label="En la producción y/o venta de bienes gravados" local={data.compras.itbisAdelantado} servicios={0} importaciones={0} />
+                <RowDouble4 num={51} label="En la prestación de servicios gravados" local={0} servicios={0} importaciones={0} />
+                <RowDouble4 num={52} label="TOTAL ITBIS DEDUCIBLE NO SUJETO A PROPORCIONALIDAD" local={data.compras.itbisAdelantado} servicios={0} importaciones={0} hi />
+                <SubHeader label="C) ITBIS sujeto a proporcionalidad" />
+                <RowDouble4 num={53} label="ITBIS sujeto a proporcionalidad" local={0} servicios={0} importaciones={0} />
+                <RowDouble4 num={54} label="Coeficiente de proporcionalidad" local={0} servicios={0} importaciones={0} />
+                <RowDouble4 num={55} label="ITBIS admitido por aplicación de proporcionalidad" local={0} servicios={0} importaciones={0} />
+                <RowDouble4 num={56} label="TOTAL ITBIS DEDUCIBLE" local={data.compras.itbisAdelantado} servicios={0} importaciones={0} hi />
+              </Sec>
+            </div>
+          )}
+
+          {/* ═══════════════════════ IT-1 ══════════════════════════════ */}
+          {tab === 'it1' && (
+            <div className="space-y-3">
+              <Sec title="I. Datos generales">
+                <div className="grid grid-cols-2 gap-4 p-5 md:grid-cols-3">
+                  {[
+                    { label: 'RNC/Cédula', value: data.tenant.rnc || '—' },
+                    { label: 'Razón Social', value: data.tenant.name },
+                    { label: 'Nombre Comercial', value: data.tenant.name },
+                    { label: 'Período (Mes/Año)', value: data.periodoDisplay },
+                    { label: 'Fecha límite', value: data.fechaLimite },
+                    { label: 'Tipo de declaración', value: 'Normal' },
+                  ].map(f => (
+                    <div key={f.label}>
+                      <p className="text-xs text-slate-400 mb-0.5">{f.label}</p>
+                      <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">{f.value}</p>
+                    </div>
+                  ))}
+                </div>
+              </Sec>
+
+              <Sec title="II. Ingreso por operaciones">
+                <Row num={1} label="TOTAL DE OPERACIONES DEL PERÍODO" value={data.ventas.totalConItbis} hi />
+                <SubHeader label="A) No gravadas" />
+                <Row num={2} label="Ingresos por exportaciones de bienes segun Art. 342 CT" value={e('c2')} editable onEdit={setE('c2')} />
+                <Row num={3} label="Ingresos por exportaciones de servicios según Art. 344 CT y Art. 14. Reglamento 293-11" value={e('c3')} editable onEdit={setE('c3')} />
+                <Row num={4} label="Ingresos por ventas locales de bienes o servicios exentos Art 343 y Art 344 CT" value={e('c4')} editable onEdit={setE('c4')} />
+                <Row num={5} label="Ingresos por ventas de bienes o servicios exentos por destino" value={e('c5')} editable onEdit={setE('c5')} />
+                <Row num={6} label="No sujetas a ITBIS por servicios de construcción" value={0} />
+                <Row num={7} label="No sujetas a ITBIS por comisiones" value={c42Monto} />
+                <Row num={8} label="Ingresos por ventas locales de bienes exentos según Art. 343 CT" value={e('c8')} editable onEdit={setE('c8')} />
+                <Row num={9} label="TOTAL DE INGRESOS POR OPERACIONES NO GRAVADAS" value={it1_c9 + c42Monto} hi />
+                <SubHeader label="B) Gravadas" />
+                <Row num={10} label="TOTAL DE INGRESOS POR OPERACIONES GRAVADAS" value={it1_c10} hi />
+                <Row num={11} label="Operaciones gravadas al 18%" value={it1_c11} />
+                <Row num={12} label="Operaciones gravadas al 16% (Ley No. 690-16)" value={0} />
+                <Row num={13} label="Operaciones gravadas al 9% (Ley No. 690-16)" value={0} />
+                <Row num={14} label="Operaciones gravadas al 8% (Ley No. 690-16)" value={0} />
+                <Row num={15} label="Operaciones gravadas por ventas de activos depreciables (Categoría 2 y 3)" value={0} />
+              </Sec>
+
+              <Sec title="III. Liquidación">
+                <Row num={16} label="ITBIS cobrado (18% de la casilla 11)" value={it1_c16} />
+                <Row num={17} label="ITBIS cobrado (16% de la casilla 12)" value={0} />
+                <Row num={18} label="ITBIS cobrado (9% de la casilla 13) (Ley No 690-16)" value={0} />
+                <Row num={19} label="ITBIS cobrado (8% de la casilla 14) (Ley No 690-16)" value={0} />
+                <Row num={20} label="ITBIS cobrado por ventas de activos depreciables (Categoría 2 y 3) (18% de la casilla 15)" value={0} />
+                <Row num={21} label="TOTAL DE ITBIS COBRADO" value={it1_c21} hi />
+                <Row num={22} label="ITBIS pagado en compras locales (Proviene de la casilla 56 del anexo A)" value={it1_c22} />
+                <Row num={23} label="ITBIS pagado por servicios deducibles (Proviene de la casilla 56 del anexo A)" value={0} />
+                <Row num={24} label="ITBIS pagado en importaciones (Proviene de la casilla 56 del anexo A)" value={0} />
+                <Row num={25} label="TOTAL ITBIS DEDUCIBLE" value={it1_c25} hi />
+                <Row num={26} label="Impuestos a pagar (si el valor de las casillas 21-25 es positivo)" value={it1_c26} />
+                <Row num={27} label="Saldo a favor (si el valor de las casillas 25-21 es positivo)" value={it1_c27} />
+                <Row num={28} label="Saldo compensables autorizados (otros impuestos) y/o reembolso" value={e('c28')} editable onEdit={setE('c28')} />
+                <Row num={29} label="Saldo a favor anterior" value={e('c29')} editable onEdit={setE('c29')} />
+                <Row num={30} label="Total de pagos computables por retenciones (Proviene de la casilla 33 del Anexo A)" value={it1_c30} />
+                <Row num={31} label="Total de pagos computables a cuenta" value={e('c31')} editable onEdit={setE('c31')} />
+                <Row num={32} label="Compensaciones y/o reembolso autorizados" value={e('c32')} editable onEdit={setE('c32')} />
+                <Row num={33} label="DIFERENCIA A PAGAR" value={it1_c33} hi />
+                <Row num={34} label="NUEVO SALDO A FAVOR" value={it1_c34} hi />
+              </Sec>
+
+              <Sec title="IV. Penalidades" open={false}>
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 bg-slate-50">
+                  <span className="w-7 shrink-0"></span>
+                  <span className="flex-1 text-xs font-semibold uppercase text-slate-400">OPERACIONES</span>
+                  <span className="w-20 text-right text-xs font-semibold uppercase text-slate-400">%</span>
+                  <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Monto</span>
+                </div>
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 hover:bg-slate-50/40">
+                  <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">35</span>
+                  <span className="flex-1 text-sm text-slate-600">Recargos</span>
+                  <EditNum value={e('c35pct')} onChange={setE('c35pct')} pct />
+                  <span className="w-36 text-right text-sm font-semibold text-slate-800 tabular-nums">{formatCurrency(it1_c35)}</span>
+                </div>
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 hover:bg-slate-50/40">
+                  <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">36</span>
+                  <span className="flex-1 text-sm text-slate-600">Intereses indemnizatorios</span>
+                  <EditNum value={e('c36pct')} onChange={setE('c36pct')} pct />
+                  <span className="w-36 text-right text-sm font-semibold text-slate-800 tabular-nums">{formatCurrency(it1_c36)}</span>
+                </div>
+                <Row num={37} label="Sanciones" value={e('c37')} editable onEdit={setE('c37')} />
+              </Sec>
+
+              <Sec title="V. Monto a pagar" open={false}>
+                <Row num={38} label="TOTAL A PAGAR" value={it1_c33 + it1_c35 + it1_c36 + e('c37')} hi />
+                <SubHeader label="A) ITBIS retenido / ITBIS percibido" />
+                <Row num={39} label="Servicios sujetos a retención persona física" value={0} />
+                <Row num={40} label="Servicios sujetos a retención entidades no lucrativas (Según norma No. 01-11)" value={0} />
+                <Row num={41} label="Total servicios sujetos a retención a personas físicas y entidades no lucrativas" value={0} hi />
+                <Row num={42} label="Servicios sujetos a retención sociedades (Norma No. 07-09)" value={0} />
+                <Row num={43} label="Servicios sujetos a retención sociedades (Norma No. 02-05 y 07-07)" value={0} />
+                <Row num={44} label="Bienes o servicios sujetos a retención a contribuyentes acogidos al RST (Operaciones gravadas al 18%)" value={0} />
+                <Row num={45} label="Bienes o servicios sujetos a retención a contribuyentes acogidos al RST (Operaciones gravadas al 16%)" value={0} />
+                <Row num={46} label="Total bienes o servicios sujetos a retención a contribuyentes acogidos al RST" value={0} hi />
+                <Row num={47} label="Bienes sujetos a retención de comprobantes de compras (Operaciones Gravadas al 18%) (Norma No. 08-10 y 05-19)" value={0} />
+                <Row num={48} label="Bienes sujetos a retención de comprobantes de compras (Operaciones Gravadas al 16%) (Norma No. 08-10 y 05-19)" value={0} />
+                <Row num={49} label="Total de bienes sujetos a retención comprobantes compras" value={0} hi />
+                <Row num={50} label="ITBIS por servicios sujetos a retención personas físicas y entidades no lucrativas" value={0} />
+                <Row num={51} label="ITBIS por servicios sujetos a retención sociedades (Norma No. 07-09)" value={0} />
+                <Row num={52} label="ITBIS por servicios sujetos a retención sociedades (Norma No. 02-05 y 07-07)" value={0} />
+                <Row num={53} label="ITBIS retenido a contribuyentes acogidos al RST (18% de la casilla 44)" value={0} />
+                <Row num={54} label="ITBIS retenido a contribuyentes acogidos al RST (16% de la casilla 45)" value={0} />
+                <Row num={55} label="Total ITBIS retenido a contribuyentes acogidos al RST" value={0} hi />
+                <Row num={56} label="ITBIS por bienes sujetos a retención de comprobantes de compra (18% de la casilla 47) (Norma 08-10 y 05-19)" value={0} />
+                <Row num={57} label="ITBIS por bienes sujetos a retención de comprobantes de compra (16% de la casilla 48) (Norma 08-10 y 05-19)" value={0} />
+                <Row num={58} label="Total por bienes sujetos a retención comprobantes de compra" value={0} hi />
+                <Row num={59} label="Total ITBIS percibido en venta" value={0} hi />
+                <Row num={60} label="Impuesto a pagar" value={0} />
+                <Row num={61} label="Pagos computables a cuenta" value={0} />
+                <Row num={62} label="Diferencia a pagar" value={0} />
+                <Row num={63} label="Nuevo saldo a favor" value={0} />
+                <SubHeader label="B) Penalidades" />
+                <Row num={64} label="Recargos" value={0} />
+                <Row num={65} label="Interés indemnizatorio" value={0} />
+                <Row num={66} label="Sanciones" value={0} />
+                <SubHeader label="C) Monto a pagar" />
+                <Row num={67} label="Total monto a pagar" value={0} hi />
+              </Sec>
+
+              <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+                <div className="flex items-center gap-3 py-3.5 px-4">
+                  <span className="w-7 shrink-0 text-center text-sm font-extrabold text-slate-700">68</span>
+                  <span className="flex-1 text-sm font-bold text-slate-900">TOTAL GENERAL</span>
+                  <span className={`w-36 text-right text-lg font-extrabold tabular-nums ${totalGeneral > 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                    {formatCurrency(totalGeneral)}
+                  </span>
+                </div>
+              </div>
+
+              <div className={`rounded-xl border p-5 ${totalGeneral > 0 ? 'border-red-200 bg-red-50' : 'border-emerald-200 bg-emerald-50'}`}>
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <p className={`text-lg font-bold ${aPagar > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
-                      {aPagar > 0 ? `💳 Pago a la DGII: ${formatCurrency(aPagar)}` : `✅ Saldo a favor: ${formatCurrency(nuevoSaldo)}`}
+                    <p className={`text-lg font-bold ${totalGeneral > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
+                      {totalGeneral > 0 ? `💳 Pago a la DGII: ${formatCurrency(totalGeneral)}` : `✅ Saldo a favor: ${formatCurrency(it1_c34)}`}
                     </p>
-                    <p className="text-sm text-slate-500">
-                      {aPagar > 0
+                    <p className="text-sm text-slate-500 mt-0.5">
+                      {totalGeneral > 0
                         ? `Debe pagarse antes del ${data.fechaLimite} en la Oficina Virtual de la DGII.`
                         : 'El ITBIS deducible supera el cobrado. Puede acreditar el saldo al próximo período.'}
                     </p>
                   </div>
-                  {aPagar > 0 && <span className="shrink-0 text-3xl">⚠️</span>}
+                  {totalGeneral > 0 && <span className="shrink-0 text-3xl">⚠️</span>}
                 </div>
               </div>
             </div>
