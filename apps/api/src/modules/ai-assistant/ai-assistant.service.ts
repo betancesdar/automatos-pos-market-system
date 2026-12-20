@@ -31,7 +31,7 @@ export class AiAssistantService {
 
   // ─────────────────────── Herramientas (deterministas) ───────────────────────
 
-  private tools(): ToolDef[] {
+  protected tools(): ToolDef[] {
     return [
       {
         tool: {
@@ -270,6 +270,311 @@ export class AiAssistantService {
           };
         },
       },
+      // ── 8 nuevas herramientas (Frente 5) ─────────────────────────────────────
+      {
+        tool: {
+          type: 'function',
+          function: {
+            name: 'buscar_cliente',
+            description: 'Busca un cliente por nombre, cédula o RNC. Devuelve saldo pendiente, límite de crédito e historial de créditos.',
+            parameters: {
+              type: 'object',
+              properties: {
+                nombre: { type: 'string', description: 'Nombre o parte del nombre del cliente.' },
+                documento: { type: 'string', description: 'Cédula o RNC exacto.' },
+              },
+            },
+          },
+        },
+        run: async (tenantId, args) => {
+          const nombre = (args.nombre as string | undefined)?.trim();
+          const doc = (args.documento as string | undefined)?.trim();
+          if (!nombre && !doc) return { error: 'Proporciona nombre o número de documento.' };
+          const customer = await this.prisma.customer.findFirst({
+            where: {
+              tenantId,
+              ...(doc ? { docNumber: doc } : { name: { contains: nombre!, mode: 'insensitive' } }),
+            },
+            include: {
+              creditSales: {
+                select: { id: true, principal: true, balance: true, status: true, createdAt: true },
+                orderBy: { createdAt: 'desc' },
+                take: 5,
+              },
+            },
+          });
+          if (!customer) return { encontrado: false, mensaje: 'Cliente no encontrado.' };
+          return {
+            encontrado: true,
+            nombre: customer.name,
+            documento: customer.docNumber ?? 'N/A',
+            telefono: customer.phone ?? 'N/A',
+            saldo_pendiente: money(customer.balance),
+            limite_credito: money(customer.creditLimit),
+            creditos: customer.creditSales.map((c) => ({
+              estado: c.status,
+              principal: money(c.principal),
+              saldo: money(c.balance),
+              fecha: c.createdAt.toISOString().slice(0, 10),
+            })),
+          };
+        },
+      },
+      {
+        tool: {
+          type: 'function',
+          function: {
+            name: 'alertas_negocio',
+            description: 'Alertas proactivas del negocio: productos con stock bajo Y créditos vencidos. Úsalo para "¿qué debo atender hoy?".',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+        run: async (tenantId) => {
+          const [stockBajo, creditosVencidos] = await Promise.all([
+            this.prisma.$queryRaw<{ name: string; stock: number; quantityMin: number }[]>`
+              SELECT name, stock, "quantityMin" FROM "Product"
+              WHERE "tenantId" = ${tenantId} AND "quantityMin" > 0 AND stock <= "quantityMin"
+              ORDER BY stock ASC LIMIT 10`,
+            this.prisma.creditSale.findMany({
+              where: { tenantId, status: 'OVERDUE' },
+              include: { customer: { select: { name: true } } },
+              take: 10,
+              orderBy: { updatedAt: 'asc' },
+            }),
+          ]);
+          return {
+            stock_bajo: {
+              cantidad: stockBajo.length,
+              productos: stockBajo.map((r) => ({ producto: r.name, stock: r.stock, minimo: r.quantityMin })),
+            },
+            creditos_vencidos: {
+              cantidad: creditosVencidos.length,
+              detalles: creditosVencidos.map((c) => ({
+                cliente: c.customer.name,
+                saldo: money(c.balance),
+              })),
+            },
+          };
+        },
+      },
+      {
+        tool: {
+          type: 'function',
+          function: {
+            name: 'flujo_caja_hoy',
+            description: 'Resumen del flujo de caja de hoy: ventas cobradas en efectivo, ingresos manuales y egresos de caja.',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+        run: async (tenantId) => {
+          const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+          const manana = new Date(hoy); manana.setDate(manana.getDate() + 1);
+          const [ventasEfectivo, movimientos] = await Promise.all([
+            this.prisma.sale.aggregate({
+              where: { tenantId, status: { not: 'VOIDED' }, paymentMethod: 'CASH', createdAt: { gte: hoy, lt: manana } },
+              _sum: { total: true },
+              _count: true,
+            }),
+            this.prisma.cashMovement.findMany({
+              where: { tenantId, createdAt: { gte: hoy, lt: manana } },
+              select: { type: true, amount: true, reason: true },
+            }),
+          ]);
+          const ingresos = movimientos.filter((m) => m.type === 'INFLOW').reduce((s, m) => s + m.amount, 0);
+          const egresos = movimientos.filter((m) => m.type === 'OUTFLOW').reduce((s, m) => s + m.amount, 0);
+          return {
+            fecha: hoy.toISOString().slice(0, 10),
+            ventas_efectivo: money(ventasEfectivo._sum.total ?? 0),
+            transacciones: ventasEfectivo._count,
+            ingresos_manuales: money(ingresos),
+            egresos_manuales: money(egresos),
+            flujo_neto: money((ventasEfectivo._sum.total ?? 0) + ingresos - egresos),
+          };
+        },
+      },
+      {
+        tool: {
+          type: 'function',
+          function: {
+            name: 'ventas_por_cajero',
+            description: 'Total de ventas agrupado por cajero en un rango de fechas. Muestra quién vendió más.',
+            parameters: {
+              type: 'object',
+              properties: {
+                desde: { type: 'string', description: 'YYYY-MM-DD. Si no se da, el mes actual.' },
+                hasta: { type: 'string', description: 'YYYY-MM-DD. Si no se da, hoy.' },
+              },
+            },
+          },
+        },
+        run: async (tenantId, args) => {
+          const { from, to } = this.range(args);
+          const toEnd = new Date(to); toEnd.setHours(23, 59, 59, 999);
+          type Row = { cajero: string; ventas: number; total: number };
+          const rows = await this.prisma.$queryRaw<Row[]>`
+            SELECT u.name as cajero, COUNT(s.id)::int as ventas, COALESCE(SUM(s.total), 0) as total
+            FROM "Sale" s
+            JOIN "CashSession" cs ON s."cashSessionId" = cs.id
+            JOIN "User" u ON cs."userId" = u.id
+            WHERE s."tenantId" = ${tenantId}
+              AND s.status != 'VOIDED'
+              AND s."createdAt" >= ${new Date(from)}
+              AND s."createdAt" <= ${toEnd}
+            GROUP BY u.name
+            ORDER BY total DESC
+            LIMIT 10`;
+          return {
+            desde: from, hasta: to,
+            cajeros: rows.map((r) => ({ cajero: r.cajero, transacciones: r.ventas, total: money(r.total) })),
+          };
+        },
+      },
+      {
+        tool: {
+          type: 'function',
+          function: {
+            name: 'comparar_periodos',
+            description: 'Compara ventas, transacciones e ITBIS del mes actual vs el mes anterior. Úsalo para "¿cómo voy comparado con el mes pasado?".',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+        run: async (tenantId) => {
+          const now = new Date();
+          const mesActualDesde = new Date(now.getFullYear(), now.getMonth(), 1);
+          const mesActualHasta = now;
+          const mesAnteriorDesde = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+          const mesAnteriorHasta = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+          const query = (desde: Date, hasta: Date) =>
+            this.prisma.sale.aggregate({
+              where: { tenantId, status: { not: 'VOIDED' }, createdAt: { gte: desde, lte: hasta } },
+              _sum: { total: true, itbis: true },
+              _count: true,
+            });
+          const [actual, anterior] = await Promise.all([query(mesActualDesde, mesActualHasta), query(mesAnteriorDesde, mesAnteriorHasta)]);
+          const totalActual = actual._sum.total ?? 0;
+          const totalAnterior = anterior._sum.total ?? 0;
+          const diff = totalAnterior > 0 ? ((totalActual - totalAnterior) / totalAnterior) * 100 : null;
+          return {
+            mes_actual: { total: money(totalActual), transacciones: actual._count, itbis: money(actual._sum.itbis ?? 0) },
+            mes_anterior: { total: money(totalAnterior), transacciones: anterior._count, itbis: money(anterior._sum.itbis ?? 0) },
+            variacion: diff !== null ? `${diff >= 0 ? '+' : ''}${diff.toFixed(1)}%` : 'N/A (sin datos del mes anterior)',
+          };
+        },
+      },
+      {
+        tool: {
+          type: 'function',
+          function: {
+            name: 'clientes_top',
+            description: 'Los clientes que más han comprado (en monto total) en un rango de fechas.',
+            parameters: {
+              type: 'object',
+              properties: {
+                desde: { type: 'string', description: 'YYYY-MM-DD. Si no se da, el mes actual.' },
+                hasta: { type: 'string', description: 'YYYY-MM-DD. Si no se da, hoy.' },
+                limite: { type: 'number', description: 'Cuántos clientes mostrar. Por defecto 5.' },
+              },
+            },
+          },
+        },
+        run: async (tenantId, args) => {
+          const { from, to } = this.range(args);
+          const toEnd = new Date(to); toEnd.setHours(23, 59, 59, 999);
+          const lim = Math.min(Number(args.limite) || 5, 20);
+          type Row = { cliente: string; compras: number; total: number };
+          const rows = await this.prisma.$queryRaw<Row[]>`
+            SELECT COALESCE(s."clientName", 'Cliente Genérico') as cliente,
+                   COUNT(s.id)::int as compras,
+                   SUM(s.total) as total
+            FROM "Sale" s
+            WHERE s."tenantId" = ${tenantId}
+              AND s.status != 'VOIDED'
+              AND s."clientName" IS NOT NULL
+              AND s."createdAt" >= ${new Date(from)}
+              AND s."createdAt" <= ${toEnd}
+            GROUP BY s."clientName"
+            ORDER BY total DESC
+            LIMIT ${lim}`;
+          return {
+            desde: from, hasta: to,
+            clientes: rows.map((r) => ({ cliente: r.cliente, compras: r.compras, total: money(r.total) })),
+          };
+        },
+      },
+      {
+        tool: {
+          type: 'function',
+          function: {
+            name: 'cuotas_proximas',
+            description: 'Cuotas de crédito que vencen en los próximos 7 días. Úsalo para "¿qué cobros tengo esta semana?".',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+        run: async (tenantId) => {
+          const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+          const en7dias = new Date(hoy); en7dias.setDate(en7dias.getDate() + 7); en7dias.setHours(23, 59, 59, 999);
+          const cuotas = await this.prisma.installment.findMany({
+            where: {
+              creditSale: { tenantId },
+              status: 'PENDING',
+              dueDate: { gte: hoy, lte: en7dias },
+            },
+            include: { creditSale: { include: { customer: { select: { name: true } } } } },
+            orderBy: { dueDate: 'asc' },
+            take: 20,
+          });
+          return {
+            periodo: `${hoy.toISOString().slice(0, 10)} al ${en7dias.toISOString().slice(0, 10)}`,
+            cantidad: cuotas.length,
+            cuotas: cuotas.map((c) => ({
+              cliente: c.creditSale.customer.name,
+              monto: money(c.amount),
+              vence: c.dueDate.toISOString().slice(0, 10),
+              cuota_num: c.number,
+            })),
+          };
+        },
+      },
+      {
+        tool: {
+          type: 'function',
+          function: {
+            name: 'analisis_categoria',
+            description: 'Ventas desglosadas por categoría de producto en un rango de fechas. Úsalo para "¿qué categoría vende más?".',
+            parameters: {
+              type: 'object',
+              properties: {
+                desde: { type: 'string', description: 'YYYY-MM-DD. Si no se da, el mes actual.' },
+                hasta: { type: 'string', description: 'YYYY-MM-DD. Si no se da, hoy.' },
+              },
+            },
+          },
+        },
+        run: async (tenantId, args) => {
+          const { from, to } = this.range(args);
+          const toEnd = new Date(to); toEnd.setHours(23, 59, 59, 999);
+          type Row = { categoria: string; unidades: number; ingresos: number };
+          const rows = await this.prisma.$queryRaw<Row[]>`
+            SELECT COALESCE(cat.name, 'Sin categoría') as categoria,
+                   SUM(si.quantity)::float as unidades,
+                   SUM(si.quantity * si.price) as ingresos
+            FROM "SaleItem" si
+            JOIN "Sale" s ON si."saleId" = s.id
+            JOIN "Product" p ON si."productId" = p.id
+            LEFT JOIN "Category" cat ON p."categoryId" = cat.id
+            WHERE s."tenantId" = ${tenantId}
+              AND s.status != 'VOIDED'
+              AND s."createdAt" >= ${new Date(from)}
+              AND s."createdAt" <= ${toEnd}
+            GROUP BY cat.name
+            ORDER BY ingresos DESC
+            LIMIT 15`;
+          return {
+            desde: from, hasta: to,
+            categorias: rows.map((r) => ({ categoria: r.categoria, unidades: Math.round(r.unidades), ingresos: money(r.ingresos) })),
+          };
+        },
+      },
     ];
   }
 
@@ -357,13 +662,15 @@ export class AiAssistantService {
         role: 'system',
         content:
           `Eres "Automatos AI", el asistente del sistema Automatos para comercios en República Dominicana. ` +
-          `Ayudas al dueño y al contador respondiendo sobre su negocio: ventas, inventario, productos, cuentas por cobrar y pagar, y contabilidad.\n` +
+          `Ayudas al dueño y al contador respondiendo sobre su negocio.\n` +
+          `Herramientas disponibles: ventas_resumen, cuentas_por_pagar, cuentas_por_cobrar, estado_resultados, inventario_bajo, inventario_resumen, productos_sin_precio, buscar_producto, productos_mas_vendidos, buscar_cliente, alertas_negocio, flujo_caja_hoy, ventas_por_cajero, comparar_periodos, clientes_top, cuotas_proximas, analisis_categoria.\n` +
           `REGLAS ESTRICTAS:\n` +
           `1. Para CUALQUIER cifra, monto o dato del negocio SIEMPRE llama una herramienta. NUNCA inventes ni estimes números.\n` +
           `2. Llama la herramienta DE INMEDIATO. NUNCA le pidas fechas ni datos al usuario: todos los parámetros son OPCIONALES y por defecto usan el mes actual. Si el usuario dice "este mes", "hoy", o no especifica, llama la herramienta SIN parámetros.\n` +
-          `3. Si ninguna herramienta cubre la pregunta, dilo con honestidad en vez de inventar.\n` +
-          `4. Después de recibir el resultado de la herramienta, redacta la respuesta final en español dominicano, clara y breve. Montos en RD$.\n` +
-          `5. Hoy es ${today}. El usuario es ${userName}.`,
+          `3. Para "¿qué debo atender?" o alertas generales, usa alertas_negocio. Para flujo de efectivo del día, usa flujo_caja_hoy. Para comparar con el mes pasado, usa comparar_periodos.\n` +
+          `4. Si ninguna herramienta cubre la pregunta, dilo con honestidad en vez de inventar.\n` +
+          `5. Después de recibir el resultado de la herramienta, redacta la respuesta final en español dominicano, clara y breve. Montos en RD$.\n` +
+          `6. Hoy es ${today}. El usuario es ${userName}.`,
       },
       ...history.slice(-6).map((h) => ({ role: h.role, content: h.content }) as ChatMessage),
       { role: 'user', content: message },
