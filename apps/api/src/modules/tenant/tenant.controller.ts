@@ -13,6 +13,7 @@ class UpdateTenantDto {
   receiptLogoUrl?: string;
   receiptFooter?: string;
   paperSize?: string;
+  sellWithoutStock?: boolean;
   ncfSequences?: { type: NcfType; prefix: string; nextValue: number }[];
 }
 

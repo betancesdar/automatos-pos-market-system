@@ -16,6 +16,7 @@ interface TenantData {
   rnc: string | null;
   phone: string | null;
   address: string | null;
+  sellWithoutStock: boolean;
   ncfSequences: NcfSequence[];
 }
 
@@ -31,6 +32,7 @@ export function TenantSettingsPanel({ tenantId }: { tenantId: string }) {
   const [rnc, setRnc] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [sellWithoutStock, setSellWithoutStock] = useState(false);
   const [sequences, setSequences] = useState<NcfSequence[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -45,6 +47,7 @@ export function TenantSettingsPanel({ tenantId }: { tenantId: string }) {
         setRnc(data.rnc || '');
         setPhone(data.phone || '');
         setAddress(data.address || '');
+        setSellWithoutStock(data.sellWithoutStock ?? false);
         const merged = NCF_TYPES.map((t) => {
           const existing = data.ncfSequences.find((s) => s.type === t.type);
           return existing ?? { type: t.type, prefix: t.type === 'CREDITO_FISCAL' ? 'B01' : t.type === 'GUBERNAMENTAL' ? 'B15' : 'B02', nextValue: 1 };
@@ -78,6 +81,7 @@ export function TenantSettingsPanel({ tenantId }: { tenantId: string }) {
           rnc: rnc.replace(/\D/g, '') || null,
           phone,
           address,
+          sellWithoutStock,
           ncfSequences: sequences.map((s) => ({
             type: s.type,
             prefix: s.prefix,
@@ -147,6 +151,29 @@ export function TenantSettingsPanel({ tenantId }: { tenantId: string }) {
             />
           </div>
         </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <h3 className="mb-1 text-base font-bold text-slate-900">Inventario</h3>
+        <p className="mb-4 text-sm text-slate-500">Comportamiento cuando el stock llega a cero.</p>
+        <label className="flex cursor-pointer items-center gap-3">
+          <div className="relative">
+            <input
+              type="checkbox"
+              className="sr-only"
+              checked={sellWithoutStock}
+              onChange={(e) => setSellWithoutStock(e.target.checked)}
+            />
+            <div className={`h-6 w-11 rounded-full transition-colors ${sellWithoutStock ? 'bg-indigo-600' : 'bg-slate-300'}`} />
+            <div className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${sellWithoutStock ? 'translate-x-5' : ''}`} />
+          </div>
+          <span className="text-sm font-medium text-slate-700">
+            Vender sin stock
+            <span className="ml-2 text-xs font-normal text-slate-500">
+              {sellWithoutStock ? 'Activo — se permiten ventas aunque el stock sea 0 o negativo' : 'Inactivo — se bloquea la venta si no hay stock'}
+            </span>
+          </span>
+        </label>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">

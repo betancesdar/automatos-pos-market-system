@@ -167,6 +167,13 @@ export class SalesService {
     data: CheckoutData,
     opts: { cashSessionId: string | null; offlineId?: string; createdAtOverride?: Date },
   ) {
+    // Fetch once: determines whether stock enforcement is active for this tenant.
+    const tenantCfg = await tx.tenant.findUnique({
+      where: { id: tenantId },
+      select: { sellWithoutStock: true },
+    });
+    const allowNegativeStock = tenantCfg?.sellWithoutStock ?? false;
+
     let subtotal = 0;
       const saleItemsData: {
         productId: string;
@@ -198,13 +205,20 @@ export class SalesService {
 
         if (!isLoose && qty > 0) {
           const stockDeduct = Math.ceil(qty);
-          // Atomic check-and-decrement: the WHERE clause guarantees we never
-          // oversell under concurrent checkouts (no read-then-write race).
-          const updated = await tx.$executeRaw`
-            UPDATE "Product" SET stock = stock - ${stockDeduct}
-            WHERE id = ${product.id} AND stock >= ${stockDeduct}`;
-          if (updated === 0) {
-            throw new BadRequestException(`Insufficient stock for ${product.name}`);
+          if (allowNegativeStock) {
+            // No stock gate: deduct unconditionally, stock may go negative.
+            await tx.$executeRaw`
+              UPDATE "Product" SET stock = stock - ${stockDeduct}
+              WHERE id = ${product.id}`;
+          } else {
+            // Atomic check-and-decrement: the WHERE clause guarantees we never
+            // oversell under concurrent checkouts (no read-then-write race).
+            const updated = await tx.$executeRaw`
+              UPDATE "Product" SET stock = stock - ${stockDeduct}
+              WHERE id = ${product.id} AND stock >= ${stockDeduct}`;
+            if (updated === 0) {
+              throw new BadRequestException(`Insufficient stock for ${product.name}`);
+            }
           }
         }
       }
