@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../../lib/auth-context';
 import { apiFetch } from '../../../lib/api';
-import { AdminShell, Card } from '../../../components/admin/AdminShell';
-import { Stat, Button, Pill, SegmentedNav, DataTable, inputClass, type Column } from '../../../components/ui';
+import { AdminShell } from '../../../components/admin/AdminShell';
+import { Stat, Button, Pill, Drawer, Field, SegmentedNav, DataTable, inputClass, type Column } from '../../../components/ui';
 import { RegisterInvoiceModal } from '../../../components/admin/RegisterInvoiceModal';
 
 interface Supplier {
@@ -165,18 +165,7 @@ export default function PurchasingPage() {
 
       {tab === 'suppliers' && (
         <section className="space-y-4">
-          {canManage && <div className="flex justify-end"><Button variant={showSupplierForm ? 'ghost' : 'secondary'} onClick={() => setShowSupplierForm((v) => !v)}>{showSupplierForm ? 'Cerrar' : '+ Nuevo proveedor'}</Button></div>}
-          {showSupplierForm && (
-            <Card>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <input value={sName} onChange={(e) => setSName(e.target.value)} placeholder="Nombre / Razón social" className={inputClass} />
-                <input value={sRnc} onChange={(e) => setSRnc(e.target.value)} placeholder="RNC (opcional)" className={inputClass} />
-                <input value={sPhone} onChange={(e) => setSPhone(e.target.value)} placeholder="Teléfono" className={inputClass} />
-                <input value={sEmail} onChange={(e) => setSEmail(e.target.value)} placeholder="Email" className={inputClass} />
-              </div>
-              <div className="mt-3 flex justify-end"><Button onClick={createSupplier} disabled={busy}>{busy ? 'Guardando…' : 'Crear proveedor'}</Button></div>
-            </Card>
-          )}
+          {canManage && <div className="flex justify-end"><Button onClick={() => setShowSupplierForm(true)}>+ Nuevo proveedor</Button></div>}
           <DataTable
             columns={supplierColumns}
             rows={suppliers}
@@ -200,102 +189,118 @@ export default function PurchasingPage() {
         />
       )}
 
-      {/* Detalle de factura con pago */}
-      {selectedInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={() => setSelectedInvoice(null)}>
-          <div onClick={(e) => e.stopPropagation()} className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Factura {selectedInvoice.invoiceNumber}</h3>
-                <p className="text-xs text-slate-500">{selectedInvoice.supplier.name} · {new Date(selectedInvoice.date).toLocaleDateString('es-DO')}</p>
-              </div>
-              <button onClick={() => setSelectedInvoice(null)} className="text-slate-400 hover:text-slate-700">✕</button>
-            </div>
-            <div className="flex-1 space-y-4 overflow-y-auto p-6">
-              <div className="grid grid-cols-3 gap-3 text-center">
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-lg font-bold tabular-nums">{money(selectedInvoice.total)}</p><p className="text-xs text-slate-500">Total</p></div>
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3"><p className="text-lg font-bold tabular-nums text-rose-600">{money(selectedInvoice.balance)}</p><p className="text-xs text-rose-500">Saldo</p></div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="mt-1 text-sm font-semibold">{STATUS_LABEL[selectedInvoice.status]}</p><p className="text-xs text-slate-500">Estado</p></div>
-              </div>
-
-              <div className="overflow-hidden rounded-lg border border-slate-200">
-                <table className="w-full text-sm">
-                  <thead><tr className="bg-slate-50 text-left text-xs text-slate-500"><th className="px-3 py-2">Línea</th><th className="px-3 py-2">Producto</th><th className="px-3 py-2 text-right">Cant.</th><th className="px-3 py-2 text-right">Costo</th></tr></thead>
-                  <tbody>
-                    {selectedInvoice.items.map((it) => (
-                      <tr key={it.id} className="border-t border-slate-100">
-                        <td className="px-3 py-1.5 text-slate-700">{it.rawName}</td>
-                        <td className="px-3 py-1.5 text-xs">{it.product ? <span className="text-emerald-600">✓ {it.product.name}</span> : <span className="text-slate-400">—</span>}</td>
-                        <td className="px-3 py-1.5 text-right tabular-nums">{it.quantity}</td>
-                        <td className="px-3 py-1.5 text-right tabular-nums">{money(it.unitCost)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {selectedInvoice.payments.length > 0 && (
-                <div>
-                  <p className="mb-1 text-xs font-semibold text-slate-500">Pagos</p>
-                  <div className="space-y-1">
-                    {selectedInvoice.payments.map((p) => (
-                      <div key={p.id} className="flex justify-between rounded-lg bg-slate-50 px-3 py-1.5 text-sm">
-                        <span className="text-slate-500">{new Date(p.createdAt).toLocaleDateString('es-DO')} · {p.method}</span>
-                        <span className="font-semibold tabular-nums text-emerald-600">{money(p.amount)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {canManage && selectedInvoice.status !== 'PAID' && (
-                <div className="rounded-xl border border-slate-200 p-4">
-                  <p className="mb-2 text-sm font-semibold text-slate-700">Registrar pago</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input type="number" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="Monto"
-                      className="w-32 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                    <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                      <option value="CASH">Efectivo</option><option value="TRANSFER">Transferencia</option><option value="CARD">Tarjeta</option>
-                    </select>
-                    <button onClick={saldar} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Saldar todo</button>
-                    <button onClick={pay} disabled={busy} className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50">
-                      {busy ? '…' : 'Pagar'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+      {/* Nuevo proveedor */}
+      <Drawer
+        open={showSupplierForm}
+        onClose={() => setShowSupplierForm(false)}
+        title="Nuevo proveedor"
+        description="Datos básicos del proveedor"
+        footer={
+          <div className="flex gap-3">
+            <Button variant="ghost" onClick={() => setShowSupplierForm(false)} className="flex-1">Cancelar</Button>
+            <Button onClick={createSupplier} disabled={busy} className="flex-1">{busy ? 'Guardando…' : 'Crear proveedor'}</Button>
           </div>
+        }
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Nombre / Razón social" className="sm:col-span-2"><input value={sName} onChange={(e) => setSName(e.target.value)} className={inputClass} /></Field>
+          <Field label="RNC (opcional)"><input value={sRnc} onChange={(e) => setSRnc(e.target.value)} className={inputClass} /></Field>
+          <Field label="Teléfono"><input value={sPhone} onChange={(e) => setSPhone(e.target.value)} className={inputClass} /></Field>
+          <Field label="Email" className="sm:col-span-2"><input value={sEmail} onChange={(e) => setSEmail(e.target.value)} className={inputClass} /></Field>
         </div>
-      )}
+      </Drawer>
+
+      {/* Detalle de factura con pago */}
+      <Drawer
+        open={!!selectedInvoice}
+        onClose={() => setSelectedInvoice(null)}
+        title={selectedInvoice ? `Factura ${selectedInvoice.invoiceNumber}` : ''}
+        description={selectedInvoice ? `${selectedInvoice.supplier.name} · ${new Date(selectedInvoice.date).toLocaleDateString('es-DO')}` : ''}
+        width="max-w-2xl"
+      >
+        {selectedInvoice && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-lg font-bold tabular-nums">{money(selectedInvoice.total)}</p><p className="text-xs text-slate-500">Total</p></div>
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3"><p className="text-lg font-bold tabular-nums text-rose-600">{money(selectedInvoice.balance)}</p><p className="text-xs text-rose-500">Saldo</p></div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="mt-1 text-sm font-semibold">{STATUS_LABEL[selectedInvoice.status]}</p><p className="text-xs text-slate-500">Estado</p></div>
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              <table className="w-full text-sm">
+                <thead><tr className="bg-slate-50 text-left text-xs text-slate-500"><th className="px-3 py-2">Línea</th><th className="px-3 py-2">Producto</th><th className="px-3 py-2 text-right">Cant.</th><th className="px-3 py-2 text-right">Costo</th></tr></thead>
+                <tbody>
+                  {selectedInvoice.items.map((it) => (
+                    <tr key={it.id} className="border-t border-slate-100">
+                      <td className="px-3 py-1.5 text-slate-700">{it.rawName}</td>
+                      <td className="px-3 py-1.5 text-xs">{it.product ? <span className="text-emerald-600">✓ {it.product.name}</span> : <span className="text-slate-400">—</span>}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{it.quantity}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{money(it.unitCost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {selectedInvoice.payments.length > 0 && (
+              <div>
+                <p className="mb-1 text-xs font-semibold text-slate-500">Pagos registrados</p>
+                <div className="space-y-1">
+                  {selectedInvoice.payments.map((p) => (
+                    <div key={p.id} className="flex justify-between rounded-lg bg-slate-50 px-3 py-1.5 text-sm">
+                      <span className="text-slate-500">{new Date(p.createdAt).toLocaleDateString('es-DO')} · {p.method}</span>
+                      <span className="font-semibold tabular-nums text-emerald-600">{money(p.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {canManage && selectedInvoice.status !== 'PAID' && (
+              <div className="rounded-xl border border-slate-200 p-4">
+                <p className="mb-3 text-sm font-semibold text-slate-700">Registrar pago</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Field label="" className="flex-1 min-w-0">
+                    <input type="number" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="Monto" className={inputClass} />
+                  </Field>
+                  <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm shadow-sm">
+                    <option value="CASH">Efectivo</option><option value="TRANSFER">Transferencia</option><option value="CARD">Tarjeta</option>
+                  </select>
+                  <Button variant="ghost" onClick={saldar}>Saldar todo</Button>
+                  <Button onClick={pay} disabled={busy}>{busy ? '…' : 'Pagar'}</Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Drawer>
 
       {/* Detalle de proveedor */}
-      {selectedSupplier && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={() => setSelectedSupplier(null)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="mb-4 flex items-start justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">{selectedSupplier.name}</h3>
-                {selectedSupplier.rnc && <p className="text-sm text-slate-500">RNC: {selectedSupplier.rnc}</p>}
-              </div>
-              <button onClick={() => setSelectedSupplier(null)} className="text-slate-400 hover:text-slate-700">✕</button>
-            </div>
-            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-center">
+      <Drawer
+        open={!!selectedSupplier}
+        onClose={() => setSelectedSupplier(null)}
+        title={selectedSupplier?.name ?? ''}
+        description={selectedSupplier?.rnc ? `RNC: ${selectedSupplier.rnc}` : 'Sin RNC'}
+        footer={selectedSupplier ? (
+          <Button className="w-full" variant="ghost" onClick={() => { setSelectedSupplier(null); setTab('invoices'); setSearch(selectedSupplier.name); }}>
+            Ver sus facturas →
+          </Button>
+        ) : undefined}
+      >
+        {selectedSupplier && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-center">
               <p className="text-2xl font-black tabular-nums text-rose-600">{money(selectedSupplier.balance)}</p>
               <p className="text-xs text-rose-500">Saldo por pagar</p>
             </div>
-            <div className="space-y-1 text-sm text-slate-600">
+            <div className="space-y-2 text-sm text-slate-600">
               {selectedSupplier.phone && <p>📞 {selectedSupplier.phone}</p>}
               {selectedSupplier.email && <p>✉️ {selectedSupplier.email}</p>}
               {selectedSupplier.address && <p>📍 {selectedSupplier.address}</p>}
             </div>
-            <button onClick={() => { setSelectedSupplier(null); setTab('invoices'); setSearch(selectedSupplier.name); }}
-              className="mt-4 w-full rounded-lg border border-slate-300 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">
-              Ver sus facturas
-            </button>
           </div>
-        </div>
-      )}
+        )}
+      </Drawer>
     </AdminShell>
   );
 }

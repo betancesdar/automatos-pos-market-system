@@ -6,7 +6,7 @@ import { apiFetch, LicenseBlockedError } from '../../../lib/api';
 import { formatCurrency, formatDateTime } from '../../../lib/format';
 import { printDocument, escapeHtml } from '../../../lib/print';
 import { AdminShell, StatusBadge } from '../../../components/admin/AdminShell';
-import { Stat, Button, DataTable, type Column } from '../../../components/ui';
+import { Stat, Button, Drawer, Field, inputClass, DataTable, type Column } from '../../../components/ui';
 import { printBusinessDocument } from '../../../lib/document-template';
 
 interface SaleItem {
@@ -203,91 +203,88 @@ export default function SalesPage() {
         )}
       />
 
-      {/* ── Detail modal ── */}
-      {detail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">Factura {detail.invoiceNumber}</h2>
-                <p className="text-sm text-slate-500">{formatDateTime(detail.createdAt)}</p>
+      {/* ── Detail drawer ── */}
+      <Drawer
+        open={!!detail}
+        onClose={() => setDetail(null)}
+        title={`Factura ${detail?.invoiceNumber ?? ''}`}
+        description={detail ? formatDateTime(detail.createdAt) : ''}
+        footer={detail ? (
+          <div className="flex gap-3">
+            <Button variant="ghost" onClick={() => setDetail(null)} className="flex-1">Cerrar</Button>
+            <Button onClick={() => exportInvoicePdf(detail)} className="flex-1">Exportar PDF</Button>
+          </div>
+        ) : undefined}
+      >
+        {detail && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between"><StatusBadge status={detail.status} /></div>
+            {detail.status === 'VOIDED' && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                <strong>Anulada:</strong> {detail.voidReason} · {formatDateTime(detail.voidedAt)}
               </div>
-              <StatusBadge status={detail.status} />
-            </div>
-            <div className="space-y-4 px-6 py-5">
-              {detail.status === 'VOIDED' && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                  <strong>Anulada:</strong> {detail.voidReason} · {formatDateTime(detail.voidedAt)}
-                </div>
-              )}
-              {detail.ncf && (
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">Factura de Crédito Fiscal</p>
-                  <p className="mt-1 font-mono text-sm font-bold text-indigo-900">NCF: {detail.ncf}</p>
-                </div>
-              )}
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-left text-slate-500">
-                    <th className="py-2 font-semibold">Producto</th>
-                    <th className="py-2 text-right font-semibold">Cant.</th>
-                    <th className="py-2 text-right font-semibold">Precio</th>
-                    <th className="py-2 text-right font-semibold">Total</th>
+            )}
+            {detail.ncf && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">Factura de Crédito Fiscal</p>
+                <p className="mt-1 font-mono text-sm font-bold text-indigo-900">NCF: {detail.ncf}</p>
+              </div>
+            )}
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-slate-500">
+                  <th className="py-2 font-semibold">Producto</th>
+                  <th className="py-2 text-right font-semibold">Cant.</th>
+                  <th className="py-2 text-right font-semibold">Precio</th>
+                  <th className="py-2 text-right font-semibold">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.items.map((it) => (
+                  <tr key={it.id} className="border-b border-slate-100">
+                    <td className="py-2">{it.product?.name ?? '—'}</td>
+                    <td className="py-2 text-right tabular-nums">{it.quantity}</td>
+                    <td className="py-2 text-right tabular-nums">{formatCurrency(it.price)}</td>
+                    <td className="py-2 text-right tabular-nums">{formatCurrency(it.price * it.quantity)}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {detail.items.map((it) => (
-                    <tr key={it.id} className="border-b border-slate-100">
-                      <td className="py-2">{it.product?.name ?? '—'}</td>
-                      <td className="py-2 text-right tabular-nums">{it.quantity}</td>
-                      <td className="py-2 text-right tabular-nums">{formatCurrency(it.price)}</td>
-                      <td className="py-2 text-right tabular-nums">{formatCurrency(it.price * it.quantity)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="space-y-1 border-t border-slate-200 pt-3 text-sm">
-                <div className="flex justify-between"><span className="text-slate-500">Subtotal</span><span className="tabular-nums">{formatCurrency(detail.subtotal)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">ITBIS</span><span className="tabular-nums">{formatCurrency(detail.itbis)}</span></div>
-                <div className="flex justify-between text-base font-bold"><span>Total</span><span className="tabular-nums">{formatCurrency(detail.total)}</span></div>
-                <div className="mt-2 flex justify-between border-t border-slate-100 pt-2"><span className="font-medium text-slate-600">Total Recibido</span><span className="font-semibold tabular-nums">{formatCurrency(detail.totalReceived)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Cambio / Devuelto</span><span className="tabular-nums text-emerald-600">{formatCurrency(detail.totalChange)}</span></div>
-              </div>
-              <div className="flex gap-3 pt-2">
-                <button onClick={() => setDetail(null)} className="flex-1 rounded-lg border border-slate-300 py-2.5 font-medium text-slate-700 hover:bg-slate-50">Cerrar</button>
-                <button onClick={() => exportInvoicePdf(detail)} className="flex-1 rounded-lg bg-indigo-600 py-2.5 font-semibold text-white hover:bg-indigo-500">Exportar PDF</button>
-              </div>
+                ))}
+              </tbody>
+            </table>
+            <div className="space-y-1 border-t border-slate-200 pt-3 text-sm">
+              <div className="flex justify-between"><span className="text-slate-500">Subtotal</span><span className="tabular-nums">{formatCurrency(detail.subtotal)}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">ITBIS</span><span className="tabular-nums">{formatCurrency(detail.itbis)}</span></div>
+              <div className="flex justify-between text-base font-bold"><span>Total</span><span className="tabular-nums">{formatCurrency(detail.total)}</span></div>
+              <div className="mt-2 flex justify-between border-t border-slate-100 pt-2"><span className="font-medium text-slate-600">Total Recibido</span><span className="font-semibold tabular-nums">{formatCurrency(detail.totalReceived)}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Cambio / Devuelto</span><span className="tabular-nums text-emerald-600">{formatCurrency(detail.totalChange)}</span></div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Drawer>
 
-      {/* ── Void modal ── */}
-      {voidTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl">
-            <div className="border-b border-slate-200 px-6 py-4">
-              <h2 className="text-lg font-bold text-red-600">Anular Factura {voidTarget.invoiceNumber}</h2>
-              <p className="text-sm text-slate-500">Se restaurará el stock de los productos vendidos.</p>
-            </div>
-            <div className="space-y-4 px-6 py-5">
-              {voidError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{voidError}</div>}
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">Motivo de la anulación *</label>
-                <textarea value={voidReason} onChange={(e) => setVoidReason(e.target.value)} rows={3} autoFocus
-                  placeholder="Ej: Error de digitación, devolución del cliente…"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-red-400" />
-              </div>
-              <div className="flex gap-3 pt-2">
-                <button onClick={() => setVoidTarget(null)} className="flex-1 rounded-lg border border-slate-300 py-2.5 font-medium text-slate-700 hover:bg-slate-50">Cancelar</button>
-                <button onClick={confirmVoid} disabled={voiding} className="flex-1 rounded-lg bg-red-600 py-2.5 font-semibold text-white hover:bg-red-500 disabled:opacity-50">
-                  {voiding ? 'Anulando…' : 'Confirmar Anulación'}
-                </button>
-              </div>
-            </div>
+      {/* ── Void drawer ── */}
+      <Drawer
+        open={!!voidTarget}
+        onClose={() => setVoidTarget(null)}
+        title={`Anular Factura ${voidTarget?.invoiceNumber ?? ''}`}
+        description="Se restaurará el stock de los productos vendidos."
+        footer={
+          <div className="flex gap-3">
+            <Button variant="ghost" onClick={() => setVoidTarget(null)} className="flex-1">Cancelar</Button>
+            <Button onClick={confirmVoid} disabled={voiding} className="flex-1 !bg-red-600 hover:!bg-red-500">
+              {voiding ? 'Anulando…' : 'Confirmar Anulación'}
+            </Button>
           </div>
+        }
+      >
+        <div className="space-y-4">
+          {voidError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{voidError}</div>}
+          <Field label="Motivo de la anulación *">
+            <textarea value={voidReason} onChange={(e) => setVoidReason(e.target.value)} rows={4} autoFocus
+              placeholder="Ej: Error de digitación, devolución del cliente…"
+              className={`${inputClass} resize-none`} />
+          </Field>
         </div>
-      )}
+      </Drawer>
     </AdminShell>
   );
 }

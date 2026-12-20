@@ -8,6 +8,7 @@ import { ReceiptSettingsPanel } from '../../../components/admin/ReceiptSettingsP
 import { EmployeesPanel } from '../../../components/admin/EmployeesPanel';
 import { RolesPanel } from '../../../components/admin/RolesPanel';
 import { TemplatesPanel } from '../../../components/admin/TemplatesPanel';
+import { SegmentedNav } from '../../../components/ui';
 
 type SettingsTab = 'general' | 'receipt' | 'templates' | 'users' | 'roles';
 
@@ -16,29 +17,17 @@ export default function SettingsPage() {
   const tenantId = user?.tenantId ?? '';
   const [tab, setTab] = useState<SettingsTab>('general');
 
-  const TABS: { id: SettingsTab; label: string; icon: string }[] = [
-    { id: 'general', label: 'General', icon: '🏪' },
-    { id: 'receipt', label: 'Recibos / Impresora', icon: '🧾' },
-    { id: 'templates', label: 'Plantillas', icon: '📄' },
-    { id: 'users', label: 'Usuarios', icon: '👥' },
-    ...(can('roles.manage') ? [{ id: 'roles' as SettingsTab, label: 'Roles y permisos', icon: '🔐' }] : []),
+  const TABS = [
+    { key: 'general', label: 'General', icon: '🏪' },
+    { key: 'receipt', label: 'Recibos / Impresora', icon: '🧾' },
+    { key: 'templates', label: 'Plantillas', icon: '📄' },
+    { key: 'users', label: 'Usuarios', icon: '👥' },
+    ...(can('roles.manage') ? [{ key: 'roles', label: 'Roles y permisos', icon: '🔐' }] : []),
   ];
 
   return (
     <AdminShell title="Configuración" subtitle="Datos del negocio, recibos térmicos y usuarios">
-      <div className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:w-fit">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-              tab === t.id ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <span>{t.icon}</span> {t.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedNav layoutId="settings-tab" items={TABS} active={tab} onChange={(k) => setTab(k as SettingsTab)} />
 
       {tab === 'general' && (
         <section>

@@ -5,8 +5,8 @@ import { useAuth } from '../../../lib/auth-context';
 import { apiFetch, LicenseBlockedError } from '../../../lib/api';
 import { formatCurrency, formatDateTime } from '../../../lib/format';
 import { printDocument, escapeHtml } from '../../../lib/print';
-import { AdminShell, Card } from '../../../components/admin/AdminShell';
-import { Stat, Pill, DataTable, type Column } from '../../../components/ui';
+import { AdminShell } from '../../../components/admin/AdminShell';
+import { Stat, Pill, Button, Drawer, Field, SoftCard, inputClass, SegmentedNav, DataTable, type Column } from '../../../components/ui';
 
 interface CashMovement {
   id: string;
@@ -206,10 +206,8 @@ export default function ShiftsPage() {
       subtitle="Control de flujo de efectivo por turno"
       actions={
         <>
-          <button onClick={exportPdf} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50">⬇ Exportar a PDF</button>
-          <button onClick={load} disabled={loading} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50">
-            {loading ? 'Cargando…' : '↻ Actualizar'}
-          </button>
+          <Button variant="ghost" onClick={exportPdf}>⬇ Exportar a PDF</Button>
+          <Button variant="ghost" onClick={load} disabled={loading}>{loading ? 'Cargando…' : '↻ Actualizar'}</Button>
         </>
       }
     >
@@ -219,25 +217,23 @@ export default function ShiftsPage() {
           <h3 className="text-lg font-bold text-slate-900">Turno en Curso</h3>
           {live && (
             <div className="flex gap-2">
-              <button onClick={() => { setMovementError(''); setMovementForm({ type: 'INFLOW', amount: '', reason: '' }); }}
-                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-100">+ Ingreso</button>
-              <button onClick={() => { setMovementError(''); setMovementForm({ type: 'OUTFLOW', amount: '', reason: '' }); }}
-                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-100">− Retiro</button>
+              <Button variant="secondary" size="sm" onClick={() => { setMovementError(''); setMovementForm({ type: 'INFLOW', amount: '', reason: '' }); }}>+ Ingreso</Button>
+              <Button variant="ghost" size="sm" onClick={() => { setMovementError(''); setMovementForm({ type: 'OUTFLOW', amount: '', reason: '' }); }}>− Retiro</Button>
             </div>
           )}
         </div>
 
         {!live ? (
-          <Card>
+          <SoftCard>
             <div className="py-10 text-center">
               <p className="text-4xl">🔒</p>
               <p className="mt-3 font-semibold text-slate-700">No hay ninguna caja abierta</p>
               <p className="text-sm text-slate-500">El cajero debe realizar la Apertura de Caja desde el POS.</p>
             </div>
-          </Card>
+          </SoftCard>
         ) : (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <Card className="lg:col-span-2">
+            <SoftCard className="lg:col-span-2">
               <div className="mb-2 flex items-center justify-between">
                 <div>
                   <p className="text-sm font-semibold text-slate-700">Cajero: {live.cashier?.name ?? '—'}</p>
@@ -260,9 +256,9 @@ export default function ShiftsPage() {
                 Fórmula: Base + Ventas efectivo + Ingresos − Retiros − Devoluciones.
                 Las ventas por tarjeta/transferencia no afectan el efectivo esperado.
               </p>
-            </Card>
+            </SoftCard>
 
-            <Card>
+            <SoftCard>
               <h4 className="mb-3 text-sm font-bold text-slate-700">Movimientos del turno</h4>
               <div className="max-h-80 space-y-2 overflow-y-auto">
                 {live.movements.length === 0 ? (
@@ -279,7 +275,7 @@ export default function ShiftsPage() {
                   </div>
                 ))}
               </div>
-            </Card>
+            </SoftCard>
           </div>
         )}
       </section>
@@ -288,25 +284,16 @@ export default function ShiftsPage() {
       <section>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-bold text-slate-900">Resumen por Periodo</h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
-              {PERIODS.map((p) => (
-                <button key={p.value} onClick={() => setPeriod(p.value)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    period === p.value ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
-                  }`}>{p.label}</button>
-              ))}
+        </div>
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <SegmentedNav layoutId="shifts-period" items={PERIODS.map((p) => ({ key: p.value, label: p.label }))} active={period} onChange={(k) => setPeriod(k as Period)} />
+          {period === 'custom' && (
+            <div className="flex items-center gap-2">
+              <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className={inputClass} />
+              <span className="text-slate-400">→</span>
+              <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className={inputClass} />
             </div>
-            {period === 'custom' && (
-              <div className="flex items-center gap-2">
-                <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm outline-none focus:border-indigo-400" />
-                <span className="text-slate-400">→</span>
-                <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm outline-none focus:border-indigo-400" />
-              </div>
-            )}
-          </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -331,49 +318,43 @@ export default function ShiftsPage() {
         </div>
       </section>
 
-      {/* ── Movement modal ── */}
-      {movementForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl">
-            <div className="border-b border-slate-200 px-6 py-4">
-              <h2 className="text-lg font-bold text-slate-900">
-                {movementForm.type === 'INFLOW' ? 'Registrar Ingreso de Efectivo' : 'Registrar Retiro de Efectivo'}
-              </h2>
-            </div>
-            <div className="space-y-4 px-6 py-5">
-              {movementError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{movementError}</div>}
-              <div className="flex gap-2">
-                {(['INFLOW', 'OUTFLOW'] as const).map((t) => (
-                  <button key={t} onClick={() => setMovementForm({ ...movementForm, type: t })}
-                    className={`flex-1 rounded-lg border py-2 text-sm font-medium ${
-                      movementForm.type === t
-                        ? t === 'INFLOW' ? 'border-emerald-400 bg-emerald-50 text-emerald-700' : 'border-amber-400 bg-amber-50 text-amber-800'
-                        : 'border-slate-200 text-slate-500'
-                    }`}>{t === 'INFLOW' ? 'Ingreso' : 'Retiro'}</button>
-                ))}
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">Monto (RD$)</label>
-                <input type="number" step="0.01" value={movementForm.amount} autoFocus
-                  onChange={(e) => setMovementForm({ ...movementForm, amount: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500" />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">Motivo</label>
-                <input value={movementForm.reason} onChange={(e) => setMovementForm({ ...movementForm, reason: e.target.value })}
-                  placeholder="Ej: Pago a suplidor, cambio de billetes…"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500" />
-              </div>
-              <div className="flex gap-3 pt-2">
-                <button onClick={() => setMovementForm(null)} className="flex-1 rounded-lg border border-slate-300 py-2.5 font-medium text-slate-700 hover:bg-slate-50">Cancelar</button>
-                <button onClick={saveMovement} disabled={savingMovement} className="flex-1 rounded-lg bg-indigo-600 py-2.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50">
-                  {savingMovement ? 'Guardando…' : 'Registrar'}
-                </button>
-              </div>
-            </div>
+      {/* ── Movement drawer ── */}
+      <Drawer
+        open={!!movementForm}
+        onClose={() => setMovementForm(null)}
+        title={movementForm?.type === 'INFLOW' ? 'Registrar Ingreso de Efectivo' : 'Registrar Retiro de Efectivo'}
+        description="Solo afecta el efectivo esperado en caja"
+        footer={movementForm ? (
+          <div className="flex gap-3">
+            <Button variant="ghost" onClick={() => setMovementForm(null)} className="flex-1">Cancelar</Button>
+            <Button onClick={saveMovement} disabled={savingMovement} className="flex-1">{savingMovement ? 'Guardando…' : 'Registrar'}</Button>
           </div>
-        </div>
-      )}
+        ) : undefined}
+      >
+        {movementForm && (
+          <div className="space-y-4">
+            {movementError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{movementError}</div>}
+            <div className="flex gap-2">
+              {(['INFLOW', 'OUTFLOW'] as const).map((t) => (
+                <button key={t} onClick={() => setMovementForm({ ...movementForm, type: t })}
+                  className={`flex-1 rounded-xl border py-2 text-sm font-medium transition-colors ${
+                    movementForm.type === t
+                      ? t === 'INFLOW' ? 'border-emerald-400 bg-emerald-50 text-emerald-700' : 'border-amber-400 bg-amber-50 text-amber-800'
+                      : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                  }`}>{t === 'INFLOW' ? '⬆ Ingreso' : '⬇ Retiro'}</button>
+              ))}
+            </div>
+            <Field label="Monto (RD$)">
+              <input type="number" step="0.01" value={movementForm.amount} autoFocus
+                onChange={(e) => setMovementForm({ ...movementForm, amount: e.target.value })} className={inputClass} />
+            </Field>
+            <Field label="Motivo">
+              <input value={movementForm.reason} onChange={(e) => setMovementForm({ ...movementForm, reason: e.target.value })}
+                placeholder="Ej: Pago a suplidor, cambio de billetes…" className={inputClass} />
+            </Field>
+          </div>
+        )}
+      </Drawer>
     </AdminShell>
   );
 }
