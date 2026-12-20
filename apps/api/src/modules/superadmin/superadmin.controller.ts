@@ -244,6 +244,13 @@ export class SuperadminController {
     return this.superadminService.deleteTenant(id);
   }
 
+  /** Reseteo universal: elimina todos los datos operacionales del tenant sin borrar su config. */
+  @Post('tenants/:id/reset-data')
+  resetTenantData(@Param('id') id: string, @Req() req: Request & { user: TokenPayload }) {
+    this.audit.log(this.actor(req), 'TENANT_DATA_RESET', id);
+    return this.superadminService.resetTenantData(id);
+  }
+
   // ── Config fiscal por tenant: secuencias NCF ──
 
   @Get('tenants/:id/ncf-sequences')

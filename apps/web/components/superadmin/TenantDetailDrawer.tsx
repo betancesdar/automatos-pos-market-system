@@ -104,8 +104,25 @@ export function TenantDetailDrawer({
   const [resetPwd, setResetPwd] = useState('');
   const [resetResult, setResetResult] = useState<{ user: string; password: string } | null>(null);
 
+  // ── Reseteo universal de datos ──
+  const [showDataReset, setShowDataReset] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetDataBusy, setResetDataBusy] = useState(false);
+
   const flash = (m: string) => { setNotice(m); setTimeout(() => setNotice(''), 3500); };
   const fail = (e: unknown, f: string) => setError(e instanceof Error ? e.message : f);
+
+  const executeDataReset = async () => {
+    setResetDataBusy(true);
+    setError('');
+    try {
+      await superadminFetch(`/superadmin/tenants/${tenant.id}/reset-data`, { method: 'POST' });
+      setShowDataReset(false);
+      setResetConfirmText('');
+      flash('Reseteo completado — datos operacionales eliminados correctamente.');
+    } catch (e) { fail(e, 'Error en el reseteo'); }
+    finally { setResetDataBusy(false); }
+  };
 
   const loadMetrics = useCallback(async () => {
     try {
@@ -792,6 +809,47 @@ export function TenantDetailDrawer({
               )}
             </>
           )}
+
+          {/* ── Zona peligrosa: reseteo universal ── */}
+          <div className="mt-8 rounded-xl border border-rose-900 bg-rose-950/40 p-4">
+            <p className="mb-1 text-xs font-bold uppercase tracking-wide text-rose-400">Zona peligrosa</p>
+            <p className="text-sm font-semibold text-rose-200">Reseteo universal de datos</p>
+            <p className="mt-1 text-xs text-slate-400">
+              Elimina <strong className="text-slate-200">todas las transacciones</strong> del comercio (ventas, créditos, caja, contabilidad, compras) sin borrar su configuración (productos, usuarios, clientes, proveedores, secuencias NCF).
+            </p>
+            {!showDataReset ? (
+              <button onClick={() => setShowDataReset(true)}
+                className="mt-3 rounded-lg border border-rose-700 px-4 py-2 text-xs font-bold text-rose-400 hover:bg-rose-900/40">
+                Iniciar reseteo de datos…
+              </button>
+            ) : (
+              <div className="mt-3 space-y-3">
+                <p className="text-xs text-rose-300">
+                  Para confirmar, escribe el nombre del comercio:{' '}
+                  <span className="font-mono font-bold text-white">{tenant.name}</span>
+                </p>
+                <input
+                  value={resetConfirmText}
+                  onChange={(e) => setResetConfirmText(e.target.value)}
+                  placeholder={tenant.name}
+                  className="w-full rounded-lg border border-rose-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-600 outline-none focus:border-rose-500"
+                />
+                <div className="flex gap-2">
+                  <button
+                    onClick={executeDataReset}
+                    disabled={resetConfirmText !== tenant.name || resetDataBusy}
+                    className="flex-1 rounded-lg bg-rose-700 py-2.5 text-sm font-bold text-white hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {resetDataBusy ? 'Reseteando…' : 'Confirmar reseteo permanente'}
+                  </button>
+                  <button onClick={() => { setShowDataReset(false); setResetConfirmText(''); }}
+                    className="rounded-lg border border-slate-600 px-4 py-2.5 text-sm text-slate-300 hover:bg-slate-800">
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

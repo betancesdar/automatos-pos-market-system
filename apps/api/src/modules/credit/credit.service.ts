@@ -21,6 +21,8 @@ export interface CreditCheckoutDto {
   intervalDays?: number;
   firstDueDate: string;
   lateFeePercent?: number;
+  /** Tasa de interés plana sobre el monto financiado (%). 0 = sin interés. */
+  interestRate?: number;
   ncfType?: NcfType;
   clientRnc?: string;
   applyItbis?: boolean;
@@ -124,9 +126,14 @@ export class CreditService {
       }
       const financed = principal.sub(downPayment);
 
+      // Interés plano sobre el monto financiado.
+      const interestRate = D(dto.interestRate ?? 0);
+      const interestAmount = interestRate.gt(0) ? financed.mul(interestRate.div(100)).toDecimalPlaces(2) : D(0);
+      const financedWithInterest = financed.add(interestAmount);
+
       // Límite de crédito (si está configurado > 0).
       const limit = D(customer.creditLimit);
-      if (limit.gt(0) && D(customer.balance).add(financed).gt(limit)) {
+      if (limit.gt(0) && D(customer.balance).add(financedWithInterest).gt(limit)) {
         throw new BadRequestException(
           `Excede el límite de crédito del cliente (límite RD$ ${limit.toFixed(2)}, saldo actual RD$ ${D(customer.balance).toFixed(2)})`,
         );
@@ -135,7 +142,7 @@ export class CreditService {
       const firstDue = new Date(dto.firstDueDate);
       const freq = dto.frequency ?? CreditFrequency.MONTHLY;
       const intervalDays = freq === CreditFrequency.CUSTOM ? Math.max(1, dto.intervalDays ?? 1) : null;
-      const schedule = this.buildSchedule(financed, dto.installmentsCount, firstDue, freq, intervalDays);
+      const schedule = this.buildSchedule(financedWithInterest, dto.installmentsCount, firstDue, freq, intervalDays);
 
       const credit = await tx.creditSale.create({
         data: {
@@ -144,13 +151,13 @@ export class CreditService {
           customerId: customer.id,
           principal,
           downPayment,
-          financedAmount: financed,
+          financedAmount: financedWithInterest,
           installmentsCount: dto.installmentsCount,
           frequency: freq,
           intervalDays,
           firstDueDate: firstDue,
           lateFeePercent: D(dto.lateFeePercent ?? 0),
-          balance: financed,
+          balance: financedWithInterest,
           status: CreditStatus.OPEN,
           createdById: userId,
           installments: { create: schedule },
@@ -182,10 +189,10 @@ export class CreditService {
         });
       }
 
-      // Saldo del cliente sube por lo financiado.
+      // Saldo del cliente sube por lo financiado (con interés incluido).
       await tx.customer.update({
         where: { id: customer.id },
-        data: { balance: { increment: financed } },
+        data: { balance: { increment: financedWithInterest } },
       });
 
       // Pagaré notarial.
@@ -197,8 +204,10 @@ export class CreditService {
         `Por este PAGARÉ NOTARIAL, yo, ${customer.name}` +
         `${customer.docNumber ? `, portador(a) del documento ${customer.docType} ${customer.docNumber}` : ''}` +
         `${customer.address ? `, domiciliado(a) en ${customer.address}` : ''}, ` +
-        `reconozco deber y me obligo a pagar la suma de RD$ ${financed.toFixed(2)} ` +
-        `(${montoEnLetras(Number(financed))}), en ${dto.installmentsCount} cuota(s) ` +
+        `reconozco deber y me obligo a pagar la suma de RD$ ${financedWithInterest.toFixed(2)} ` +
+        `(${montoEnLetras(Number(financedWithInterest))})` +
+        (interestRate.gt(0) ? `, que incluye un interés del ${interestRate.toFixed(2)}% sobre el monto financiado de RD$ ${financed.toFixed(2)}` : '') +
+        `, en ${dto.installmentsCount} cuota(s) ` +
         `${freq === 'DAILY' ? 'diaria(s)' : freq === 'WEEKLY' ? 'semanal(es)' : freq === 'BIWEEKLY' ? 'quincenal(es)' : freq === 'CUSTOM' ? `cada ${intervalDays} día(s)` : 'mensual(es)'}, ` +
         `iniciando el ${firstDue.toLocaleDateString('es-DO')}.` +
         (Number(dto.lateFeePercent ?? 0) > 0
@@ -216,8 +225,8 @@ export class CreditService {
             address: customer.address,
             phone: customer.phone,
           },
-          amount: financed,
-          amountInWords: montoEnLetras(Number(financed)),
+          amount: financedWithInterest,
+          amountInWords: montoEnLetras(Number(financedWithInterest)),
           legalText,
           notaryInfo: dto.notaryInfo ?? null,
         },

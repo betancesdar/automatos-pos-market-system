@@ -202,6 +202,7 @@ export default function POSPage() {
   const [creditIntervalDays, setCreditIntervalDays] = useState('10');
   const [creditDown, setCreditDown] = useState('0');
   const [creditMora, setCreditMora] = useState('0');
+  const [creditInterest, setCreditInterest] = useState('0');
   const [creditBusy, setCreditBusy] = useState(false);
   const [creditError, setCreditError] = useState('');
 
@@ -380,6 +381,7 @@ export default function POSPage() {
             intervalDays: creditFreq === 'CUSTOM' ? parseInt(creditIntervalDays) || 10 : undefined,
             firstDueDate: firstDue,
             lateFeePercent: parseFloat(creditMora) || 0,
+            interestRate: parseFloat(creditInterest) || 0,
             ncfType: receiptType,
             clientRnc: receiptConfig.needsRnc ? clientRnc : undefined,
             applyItbis,
@@ -392,7 +394,7 @@ export default function POSPage() {
       setCart([]);
       setDiscountAmount(0);
       clearCustomer();
-      setCreditCount('3'); setCreditFreq('MONTHLY'); setCreditDown('0'); setCreditMora('0');
+      setCreditCount('3'); setCreditFreq('MONTHLY'); setCreditDown('0'); setCreditMora('0'); setCreditInterest('0');
     } catch (e) {
       setCreditError(e instanceof Error ? e.message : 'Error procesando crédito');
     } finally { setCreditBusy(false); }
@@ -1720,6 +1722,11 @@ export default function POSPage() {
                     className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm tabular-nums outline-none focus:border-indigo-400" />
                 </div>
                 <div>
+                  <label className="mb-1 block text-xs font-semibold text-zinc-600">Interés (%)</label>
+                  <input type="number" min={0} step="0.5" value={creditInterest} onChange={(e) => setCreditInterest(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm tabular-nums outline-none focus:border-indigo-400" />
+                </div>
+                <div>
                   <label className="mb-1 block text-xs font-semibold text-zinc-600">Mora (%)</label>
                   <input type="number" min={0} step="0.5" value={creditMora} onChange={(e) => setCreditMora(e.target.value)}
                     className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm tabular-nums outline-none focus:border-indigo-400" />
@@ -1733,18 +1740,37 @@ export default function POSPage() {
                 </span>
               </div>
               {/* Resumen */}
-              <div className="rounded-lg bg-zinc-50 p-3 text-xs space-y-1">
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Financiado</span>
-                  <span className="font-bold tabular-nums text-zinc-900">RD$ {Math.max(0, grandTotal - (parseFloat(creditDown) || 0)).toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Cuota estimada</span>
-                  <span className="font-bold tabular-nums text-indigo-700">
-                    RD$ {(Math.max(0, grandTotal - (parseFloat(creditDown) || 0)) / Math.max(1, parseInt(creditCount) || 1)).toFixed(2)}
-                  </span>
-                </div>
-              </div>
+              {(() => {
+                const baseFinanced = Math.max(0, grandTotal - (parseFloat(creditDown) || 0));
+                const interestPct = parseFloat(creditInterest) || 0;
+                const interestAmt = +(baseFinanced * interestPct / 100).toFixed(2);
+                const totalFinanced = +(baseFinanced + interestAmt).toFixed(2);
+                const installments = Math.max(1, parseInt(creditCount) || 1);
+                return (
+                  <div className="rounded-lg bg-zinc-50 p-3 text-xs space-y-1">
+                    <div className="flex justify-between">
+                      <span className="text-zinc-500">Financiado base</span>
+                      <span className="tabular-nums text-zinc-700">RD$ {baseFinanced.toFixed(2)}</span>
+                    </div>
+                    {interestPct > 0 && (
+                      <div className="flex justify-between">
+                        <span className="text-zinc-500">Interés ({interestPct}%)</span>
+                        <span className="tabular-nums text-amber-700">+ RD$ {interestAmt.toFixed(2)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between border-t border-zinc-200 pt-1">
+                      <span className="font-semibold text-zinc-700">Total a financiar</span>
+                      <span className="font-bold tabular-nums text-zinc-900">RD$ {totalFinanced.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-zinc-500">Cuota estimada</span>
+                      <span className="font-bold tabular-nums text-indigo-700">
+                        RD$ {(totalFinanced / installments).toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
             <div className="flex gap-3 border-t border-zinc-200 px-5 py-4">
               <button onClick={() => setShowCreditModal(false)}

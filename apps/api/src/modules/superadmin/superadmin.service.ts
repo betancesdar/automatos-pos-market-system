@@ -86,6 +86,70 @@ export class SuperadminService {
     });
   }
 
+  /**
+   * Reseteo universal de datos operacionales del tenant.
+   * Borra todas las transacciones (ventas, créditos, caja, contabilidad, compras)
+   * pero preserva la configuración: Tenant, Users, Products, Categories, Suppliers,
+   * Customers (saldo → 0), NCFSequences, EcfConfig, Roles, AccountMapping, etc.
+   */
+  async resetTenantData(tenantId: string) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (!tenant) throw new NotFoundException('Tenant no encontrado');
+
+    await this.prisma.$transaction(async (tx) => {
+      // 1. Crédito (PromissoryNote → CreditPayment → Installment → CreditSale)
+      await tx.promissoryNote.deleteMany({ where: { creditSale: { tenantId } } });
+      await tx.creditPayment.deleteMany({ where: { tenantId } });
+      await tx.installment.deleteMany({ where: { creditSale: { tenantId } } });
+      await tx.creditSale.deleteMany({ where: { tenantId } });
+
+      // 2. Cotizaciones
+      await tx.quoteItem.deleteMany({ where: { quote: { tenantId } } });
+      await tx.quote.deleteMany({ where: { tenantId } });
+
+      // 3. Pedidos
+      await tx.orderItem.deleteMany({ where: { order: { tenantId } } });
+      await tx.orderDailyCounter.deleteMany({ where: { tenantId } });
+      await tx.order.deleteMany({ where: { tenantId } });
+
+      // 4. e-CF
+      await tx.ecfSubmission.deleteMany({ where: { tenantId } });
+
+      // 5. Ventas
+      await tx.saleItem.deleteMany({ where: { sale: { tenantId } } });
+      await tx.sale.deleteMany({ where: { tenantId } });
+
+      // 6. Caja
+      await tx.cashDrawerLog.deleteMany({ where: { tenantId } });
+      await tx.cashMovement.deleteMany({ where: { tenantId } });
+      await tx.cashReconciliation.deleteMany({ where: { tenantId } });
+      await tx.cashSession.deleteMany({ where: { tenantId } });
+
+      // 7. Contabilidad
+      await tx.journalLine.deleteMany({ where: { journalEntry: { tenantId } } });
+      await tx.journalEntry.deleteMany({ where: { tenantId } });
+      await tx.accountingEntry.deleteMany({ where: { tenantId } });
+      await tx.accountingPeriod.deleteMany({ where: { tenantId } });
+
+      // 8. Compras
+      await tx.supplierInvoiceItem.deleteMany({ where: { supplierInvoice: { tenantId } } });
+      await tx.supplierPayment.deleteMany({ where: { tenantId } });
+      await tx.supplierInvoice.deleteMany({ where: { tenantId } });
+
+      // 9. Movimientos de inventario y reportes fiscales
+      await tx.stockMovement.deleteMany({ where: { tenantId } });
+      await tx.fiscalReport.deleteMany({ where: { tenantId } });
+
+      // 10. Resetear saldo de clientes a 0
+      await tx.customer.updateMany({ where: { tenantId }, data: { balance: 0 } });
+
+      // 11. Reiniciar contador de pagarés
+      await tx.tenant.update({ where: { id: tenantId }, data: { promissoryCounter: 0 } });
+    }, { timeout: 60_000 });
+
+    return { ok: true, tenantId, message: 'Datos operacionales eliminados correctamente' };
+  }
+
   async createTenant(data: CreateTenantInput) {
     if (!data.name?.trim()) throw new BadRequestException('Business name is required');
     if (!validateRnc(data.rnc)) throw new BadRequestException('RNC must be 9 or 11 digits');
