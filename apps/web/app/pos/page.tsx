@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { BarcodeScanner } from '../../components/BarcodeScanner';
@@ -115,7 +115,7 @@ export default function POSPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const clientRncRef = useRef<HTMLInputElement>(null);
 
-  const [products, setProducts] = useState<PosProduct[]>([]);
+  const [allProducts, setAllProducts] = useState<PosProduct[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [activeCategory, setActiveCategory] = useState('TODOS');
@@ -185,76 +185,47 @@ export default function POSPage() {
   const previewReceived = paymentMethod === 'CASH' ? parseFloat(cashReceived) || 0 : grandTotal;
   const previewChange = Math.max(0, previewReceived - grandTotal);
 
-  /** Filters the locally cached product snapshot the same way the API's category/search query params would. */
-  const filterCachedProducts = useCallback(
-    async (): Promise<PosProduct[]> => {
-      const cached = await getCachedProducts();
-      const term = search.trim().toLowerCase();
-      return cached
-        .filter((p) => activeCategory === 'TODOS' || p.categoryId === activeCategory)
-        .filter((p) => !term || p.name.toLowerCase().includes(term) || (p.barcode ?? '').includes(term))
-        .map((p) => ({
-          id: p.id,
-          name: p.name,
-          price: p.price,
-          stock: p.stock,
-          barcode: p.barcode,
-          imageUrl: p.imageUrl,
-          category: p.categoryId
-            ? { id: p.categoryId, name: p.categoryName ?? '', slug: p.categorySlug ?? '' }
-            : null,
-        }));
-    },
-    [activeCategory, search],
-  );
-
+  // Load full catalog once; search/category filter client-side for instant results.
   const loadProducts = useCallback(async () => {
     if (!tenantId) return;
     setLoadingProducts(true);
     try {
-      const params = new URLSearchParams();
-      if (activeCategory !== 'TODOS') params.set('categoryId', activeCategory);
-      if (search.trim()) params.set('search', search.trim());
-      const qs = params.toString();
-      const data = await apiFetch<PosProduct[]>(
-        `/catalog/products${qs ? `?${qs}` : ''}`,
-        tenantId,
-      );
-      setProducts(data);
+      const data = await apiFetch<PosProduct[]>('/catalog/products', tenantId);
+      setAllProducts(data);
       setUsingCachedCatalog(false);
-      // Background-refresh the offline cache whenever we're online — cache
-      // the FULL catalog (unfiltered) so offline search/category browsing
-      // still works regardless of what the cashier last searched for.
-      apiFetch<PosProduct[]>('/catalog/products', tenantId)
-        .then((all) =>
-          cacheProducts(
-            all.map((p) => ({
-              id: p.id,
-              name: p.name,
-              price: p.price,
-              stock: p.stock,
-              barcode: p.barcode,
-              imageUrl: p.imageUrl,
-              categoryId: p.category?.id ?? null,
-              categoryName: p.category?.name ?? null,
-              categorySlug: p.category?.slug ?? null,
-            })),
-          ),
-        )
-        .catch(() => {});
+      cacheProducts(
+        data.map((p) => ({
+          id: p.id, name: p.name, price: p.price, stock: p.stock, barcode: p.barcode,
+          imageUrl: p.imageUrl,
+          categoryId: p.category?.id ?? null,
+          categoryName: p.category?.name ?? null,
+          categorySlug: p.category?.slug ?? null,
+        })),
+      ).catch(() => {});
     } catch (err) {
       if (err instanceof LicenseBlockedError) {
         setLicenseBlocked(err.message);
       } else {
-        // Network/API unreachable — fall back to the offline product cache.
-        const cachedResults = await filterCachedProducts();
-        setProducts(cachedResults);
+        const cached = await getCachedProducts();
+        setAllProducts(cached.map((p) => ({
+          id: p.id, name: p.name, price: p.price, stock: p.stock, barcode: p.barcode,
+          imageUrl: p.imageUrl,
+          category: p.categoryId ? { id: p.categoryId, name: p.categoryName ?? '', slug: p.categorySlug ?? '' } : null,
+        })));
         setUsingCachedCatalog(true);
       }
     } finally {
       setLoadingProducts(false);
     }
-  }, [tenantId, activeCategory, search, setLicenseBlocked, filterCachedProducts]);
+  }, [tenantId, setLicenseBlocked]);
+
+  // Instant client-side filter — no network round-trip on search/category change.
+  const products = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return allProducts
+      .filter((p) => activeCategory === 'TODOS' || p.category?.id === activeCategory)
+      .filter((p) => !term || p.name.toLowerCase().includes(term) || (p.barcode ?? '').includes(term));
+  }, [allProducts, search, activeCategory]);
 
   useEffect(() => { loadProducts(); }, [loadProducts]);
 
@@ -1330,27 +1301,66 @@ export default function POSPage() {
                     Aplicar ITBIS (18%)
                   </label>
                   {receiptConfig.needsRnc && (
-                    <div className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2.5">
+                    <div className="space-y-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3">
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-zinc-600">RNC / Cédula del cliente</label>
-                        <div className="flex gap-2">
-                          <input value={clientRnc} onChange={(e) => { setClientRnc(e.target.value); setRncLookup('idle'); }}
-                            onBlur={(e) => lookupClientRnc(e.target.value)} ref={clientRncRef}
-                            placeholder="9 u 11 dígitos"
-                            className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-emerald-400" />
-                          <button type="button" onClick={() => lookupClientRnc(clientRnc)} disabled={rncLookup === 'loading'}
-                            className="shrink-0 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-600 hover:bg-zinc-50 disabled:opacity-50">
-                            {rncLookup === 'loading' ? '…' : 'Buscar'}
-                          </button>
+                        <div className="relative">
+                          <input
+                            value={clientRnc}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setClientRnc(val);
+                              setRncLookup('idle');
+                              setClientName('');
+                              // Auto-lookup al alcanzar exactamente 9 u 11 dígitos
+                              const digits = val.replace(/\D/g, '');
+                              if (digits.length === 9 || digits.length === 11) {
+                                lookupClientRnc(val);
+                              }
+                            }}
+                            ref={clientRncRef}
+                            placeholder="Escribe el RNC o cédula…"
+                            maxLength={13}
+                            autoFocus
+                            className={`w-full rounded-lg border px-3 py-2.5 text-sm font-mono outline-none transition-colors ${
+                              rncLookup === 'found'
+                                ? 'border-emerald-400 bg-emerald-50 focus:border-emerald-500'
+                                : rncLookup === 'notfound'
+                                  ? 'border-amber-300 bg-amber-50 focus:border-amber-400'
+                                  : 'border-zinc-200 bg-white focus:border-emerald-400'
+                            }`}
+                          />
+                          {rncLookup === 'loading' && (
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400">
+                              Consultando DGII…
+                            </span>
+                          )}
                         </div>
-                        {rncLookup === 'found' && <p className="mt-1 text-[11px] font-medium text-emerald-600">Encontrado en la DGII</p>}
-                        {rncLookup === 'notfound' && <p className="mt-1 text-[11px] text-amber-600">No encontrado — escribe el nombre.</p>}
+                        {rncLookup === 'found' && (
+                          <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                            <span className="text-emerald-500">✓</span> Encontrado en el padrón DGII
+                          </p>
+                        )}
+                        {rncLookup === 'notfound' && (
+                          <p className="mt-1.5 text-xs text-amber-700">No encontrado — escribe el nombre manualmente.</p>
+                        )}
                       </div>
+                      {/* Razón social — se llena automáticamente o se edita manual */}
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-zinc-600">Nombre / Razón social</label>
-                        <input value={clientName} onChange={(e) => setClientName(e.target.value)}
+                        <label className="mb-1 block text-xs font-semibold text-zinc-600">
+                          Nombre / Razón social
+                          {rncLookup === 'found' && (
+                            <span className="ml-1.5 font-normal text-emerald-600">(completado por DGII)</span>
+                          )}
+                        </label>
+                        <input
+                          value={clientName}
+                          onChange={(e) => setClientName(e.target.value)}
                           placeholder="Nombre del comercio o cliente"
-                          className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-emerald-400" />
+                          className={`w-full rounded-lg border px-3 py-2.5 text-sm outline-none transition-colors focus:border-emerald-400 ${
+                            rncLookup === 'found' ? 'border-emerald-200 bg-emerald-50 font-medium text-emerald-900' : 'border-zinc-200 bg-white'
+                          }`}
+                        />
                       </div>
                     </div>
                   )}
