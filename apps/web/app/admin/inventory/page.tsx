@@ -14,6 +14,7 @@ type ProductType = 'PRODUCT' | 'SERVICE' | 'COMBO';
 interface Product {
   id: string;
   name: string;
+  brand?: string | null;
   description?: string | null;
   sku?: string | null;
   barcode: string | null;
@@ -42,6 +43,7 @@ type InvTab = 'products' | 'categories' | 'zones';
 interface ProductForm {
   id: string;
   name: string;
+  brand: string;
   description: string;
   sku: string;
   barcode: string;
@@ -63,6 +65,7 @@ interface ProductForm {
 const emptyProduct: ProductForm = {
   id: '',
   name: '',
+  brand: '',
   description: '',
   sku: '',
   barcode: '',
@@ -216,6 +219,7 @@ export default function InventoryPage() {
     setProductForm({
       id: p.id,
       name: p.name,
+      brand: p.brand ?? '',
       description: p.description ?? '',
       sku: p.sku ?? '',
       barcode: p.barcode ?? '',
@@ -244,6 +248,7 @@ export default function InventoryPage() {
     try {
       const body = JSON.stringify({
         name: productForm.name,
+        brand: productForm.brand || undefined,
         description: productForm.description || undefined,
         sku: productForm.sku || undefined,
         barcode: productForm.barcode || undefined,
@@ -340,6 +345,7 @@ export default function InventoryPage() {
         </div>
       ),
     },
+    { key: 'brand', header: 'Marca', value: (p) => p.brand ?? '', render: (p) => p.brand ? <Pill tone="indigo">{p.brand}</Pill> : <span className="text-slate-300">—</span> },
     { key: 'barcode', header: 'Código', value: (p) => p.barcode ?? '', render: (p) => <span className="font-mono text-xs text-slate-500">{p.barcode || '—'}</span> },
     { key: 'category', header: 'Categoría', value: (p) => p.category?.name ?? '', render: (p) => p.category ? <Pill>{p.category.name}</Pill> : <span className="text-slate-300">—</span> },
     { key: 'zone', header: 'Zona', value: (p) => p.zone?.name ?? '', render: (p) => p.zone ? <Pill tone="emerald">📍 {p.zone.name}</Pill> : <span className="text-slate-300">—</span> },
@@ -689,6 +695,11 @@ function ProductFormModal({
                   <label className={labelCls}>Nombre del producto *</label>
                   <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
                     placeholder="Ej: Refresco Imperio Rojo 500ml" className={inputCls} autoFocus />
+                </div>
+                <div>
+                  <label className={labelCls}>Marca</label>
+                  <input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })}
+                    placeholder="Ej: Nestlé, Colgate, La Famosa" className={inputCls} />
                 </div>
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div>
