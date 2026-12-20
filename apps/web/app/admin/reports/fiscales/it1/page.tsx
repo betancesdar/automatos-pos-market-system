@@ -21,11 +21,29 @@ interface IT1Data {
 interface SavedReport { id: string; type: string; year: number; month: number; status: string; createdAt: string; updatedAt: string }
 
 interface Edits {
-  // Anexo A VII comisionistas (39/40 TF + Monto)
+  // Anexo A II NCF manuales (3=notas débito, 9=otras+, 10=otras-)
+  a3cnt: number; a3: number;
+  a9cnt: number; a9: number;
+  a10cnt: number; a10: number;
+  // Anexo A V retenciones
+  a27: number; a28: number; a29: number; a30: number; a32: number;
+  // Anexo A VI constructoras (34=soloTF, 35=ambos, 36=soloMonto)
+  a34TF: number;
+  a35TF: number; a35M: number;
+  a36M: number;
+  // Anexo A VII comisionistas
   c39TF: number; c39Monto: number;
   c40TF: number; c40Monto: number;
   // Anexo A VIII datos informativos
   c44: number;
+  // Anexo A IX ITBIS Pagado (l=local, s=servicios, i=importaciones)
+  a45l: number; a45s: number; a45i: number;
+  a46l: number; a46s: number; a46i: number;
+  a47l: number; a47s: number; a47i: number;
+  a49l: number; a49s: number; a49i: number;
+  a50l: number; a50s: number; a50i: number;
+  a51l: number; a51s: number; a51i: number;
+  a53l: number; a53s: number; a53i: number;
   // IT-1 II no gravadas
   c2: number; c3: number; c4: number; c5: number; c8: number;
   // IT-1 III liquidación
@@ -35,20 +53,30 @@ interface Edits {
 }
 
 const EMPTY_EDITS: Edits = {
+  a3cnt: 0, a3: 0, a9cnt: 0, a9: 0, a10cnt: 0, a10: 0,
+  a27: 0, a28: 0, a29: 0, a30: 0, a32: 0,
+  a34TF: 0, a35TF: 0, a35M: 0, a36M: 0,
   c39TF: 0, c39Monto: 0, c40TF: 0, c40Monto: 0, c44: 0,
+  a45l: 0, a45s: 0, a45i: 0,
+  a46l: 0, a46s: 0, a46i: 0,
+  a47l: 0, a47s: 0, a47i: 0,
+  a49l: 0, a49s: 0, a49i: 0,
+  a50l: 0, a50s: 0, a50i: 0,
+  a51l: 0, a51s: 0, a51i: 0,
+  a53l: 0, a53s: 0, a53i: 0,
   c2: 0, c3: 0, c4: 0, c5: 0, c8: 0,
   c28: 0, c29: 0, c31: 0, c32: 0,
   c35pct: 0, c36pct: 0, c37: 0,
 };
 
-function EditNum({ value, onChange, pct = false }: { value: number; onChange: (v: number) => void; pct?: boolean }) {
+function EditNum({ value, onChange, pct = false, sm = false }: { value: number; onChange: (v: number) => void; pct?: boolean; sm?: boolean }) {
   return (
     <input
-      type="number" min="0" step={pct ? '0.01' : '0.01'}
+      type="number" min="0" step="0.01"
       value={value === 0 ? '' : value}
-      placeholder={pct ? '0.00' : '0.00'}
+      placeholder="0.00"
       onChange={e => onChange(parseFloat(e.target.value) || 0)}
-      className={`${pct ? 'w-20' : 'w-36'} rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-right text-sm font-semibold text-indigo-800 tabular-nums outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-300`}
+      className={`${pct ? 'w-20' : sm ? 'w-20' : 'w-36'} rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-right text-sm font-semibold text-indigo-800 tabular-nums outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-300`}
     />
   );
 }
@@ -91,28 +119,29 @@ function RowDouble({ num, label, tf, monto, onTF, onMonto }:
   );
 }
 
-function RowDouble4({ num, label, local, servicios, importaciones, hi = false }:
-  { num: number; label: string; local: number; servicios: number; importaciones: number; hi?: boolean }) {
+function RowDouble4({ num, label, local, servicios, importaciones, hi = false, onLocal, onServ, onImport }:
+  { num: number; label: string; local: number; servicios: number; importaciones: number; hi?: boolean; onLocal?: (v: number) => void; onServ?: (v: number) => void; onImport?: (v: number) => void }) {
+  const total = local + servicios + importaciones;
+  const editable = !hi && (onLocal || onServ || onImport);
   return (
     <div className={`flex items-center gap-2 border-b border-slate-100 py-2 px-4 ${hi ? 'bg-slate-50' : 'hover:bg-slate-50/40'}`}>
       <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">{num}</span>
       <span className={`flex-1 text-sm leading-snug ${hi ? 'font-semibold text-slate-800' : 'text-slate-600'}`}>{label}</span>
-      {[local, servicios, importaciones, local + servicios + importaciones].map((v, i) => (
-        <span key={i} className={`w-24 text-right tabular-nums text-sm font-semibold ${hi ? 'text-slate-900' : v !== 0 ? 'text-slate-800' : 'text-slate-300'}`}>
-          {formatCurrency(v)}
-        </span>
-      ))}
+      {onLocal && editable ? <EditNum value={local} onChange={onLocal} sm /> : <span className={`w-20 text-right tabular-nums text-sm font-semibold ${hi ? 'text-slate-900' : local !== 0 ? 'text-slate-800' : 'text-slate-300'}`}>{formatCurrency(local)}</span>}
+      {onServ  && editable ? <EditNum value={servicios} onChange={onServ} sm /> : <span className={`w-20 text-right tabular-nums text-sm font-semibold ${hi ? 'text-slate-900' : servicios !== 0 ? 'text-slate-800' : 'text-slate-300'}`}>{formatCurrency(servicios)}</span>}
+      {onImport && editable ? <EditNum value={importaciones} onChange={onImport} sm /> : <span className={`w-20 text-right tabular-nums text-sm font-semibold ${hi ? 'text-slate-900' : importaciones !== 0 ? 'text-slate-800' : 'text-slate-300'}`}>{formatCurrency(importaciones)}</span>}
+      <span className={`w-20 text-right tabular-nums text-sm font-semibold ${hi ? 'text-slate-900' : total !== 0 ? 'text-slate-800' : 'text-slate-300'}`}>{formatCurrency(total)}</span>
     </div>
   );
 }
 
-function RowNcf({ num, label, count, monto }: { num: number | string; label: string; count: number; monto: number }) {
+function RowNcf({ num, label, count, monto, onCount, onMonto }: { num: number | string; label: string; count: number; monto: number; onCount?: (v: number) => void; onMonto?: (v: number) => void }) {
   return (
     <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 hover:bg-slate-50/40">
       <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">{num}</span>
       <span className="flex-1 text-sm text-slate-600 leading-snug">{label}</span>
-      <span className={`w-20 text-right tabular-nums text-sm ${count !== 0 ? 'text-slate-800 font-medium' : 'text-slate-300'}`}>{count}</span>
-      <span className={`w-36 text-right tabular-nums text-sm font-semibold ${monto !== 0 ? 'text-slate-800' : 'text-slate-300'}`}>{formatCurrency(monto)}</span>
+      {onCount ? <EditNum value={count} onChange={onCount} sm /> : <span className={`w-20 text-right tabular-nums text-sm ${count !== 0 ? 'text-slate-800 font-medium' : 'text-slate-300'}`}>{count}</span>}
+      {onMonto ? <EditNum value={monto} onChange={onMonto} /> : <span className={`w-36 text-right tabular-nums text-sm font-semibold ${monto !== 0 ? 'text-slate-800' : 'text-slate-300'}`}>{formatCurrency(monto)}</span>}
     </div>
   );
 }
@@ -158,7 +187,9 @@ export default function PageIT1() {
     setLoading(true);
     try {
       const res = await apiFetch<IT1Data>(`/accounting/reports/it1-full?year=${year}&month=${month}`, tenantId);
-      setData(res); setEdits(EMPTY_EDITS); setTab('anexo'); setShowNew(false);
+      setData(res);
+      setEdits({ ...EMPTY_EDITS, a29: res.compras.itbisRetenido, a50l: res.compras.itbisAdelantado });
+      setTab('anexo'); setShowNew(false);
     } finally { setLoading(false); }
   }
 
@@ -217,35 +248,50 @@ export default function PageIT1() {
   const c = data?.casillas;
   const d = data;
 
-  // Anexo A: comisionistas
-  const c41TF = e('c39TF') + e('c40TF');
-  const c42Monto = e('c39Monto') + e('c40Monto');
-
-  // IT-1 casillas por sección del Excel
-  const it1_c9 = e('c2') + e('c3') + e('c4') + e('c5') + e('c8');   // total no gravadas
-  const it1_c11 = c?.c10 ?? 0;    // operaciones gravadas 18%
-  const it1_c10 = it1_c11;        // total gravadas (solo 18% actualmente)
-  const it1_c16 = c?.c15 ?? 0;    // ITBIS cobrado 18%
-  const it1_c21 = c?.c20 ?? 0;    // Total ITBIS cobrado
-  const it1_c22 = c?.c21 ?? 0;    // ITBIS pagado compras locales (Anexo A c56)
-  const it1_c25 = it1_c22;        // Total ITBIS deducible
-  const it1_c26 = Math.max(0, it1_c21 - it1_c25);  // Impuesto a pagar
-  const it1_c27 = Math.max(0, it1_c25 - it1_c21);  // Saldo a favor
-  const it1_c30 = c?.c33 ?? 0;   // Total pagos computables por retenciones (Anexo A c33)
-  const it1_c33 = Math.max(0, it1_c26 - e('c28') - e('c29') - it1_c30 - e('c31') - e('c32'));
-  const it1_c34 = Math.max(0, it1_c27 + e('c28') + e('c29') + it1_c30 + e('c31') + e('c32') - it1_c26);
-  // Penalidades
-  const it1_c35 = Math.round(it1_c33 * e('c35pct')) / 100;
-  const it1_c36 = Math.round(it1_c33 * e('c36pct')) / 100;
-  // Total general
-  const totalGeneral = it1_c33 + it1_c35 + it1_c36 + e('c37');
-
-  // NCF lookup helper for Anexo A Section II
+  // NCF lookup helper
   function ncfRow(prefix: string) {
     const f = d?.ventasPorNcf.find(v => v.ncf === prefix);
     return { count: f?.count ?? 0, monto: f?.total ?? 0 };
   }
-  const ncfTotal = { count: d?.ventas.withNcf ?? 0, monto: d?.ventas.totalConItbis ?? 0 };
+  // Sec II: NCF totales (casillas 1,2,4-8 auto; 3,9,10 editable)
+  const AUTO_NCF = ['B01','B02','B04','B12','B14','B15','B16'];
+  const c11count = AUTO_NCF.reduce((s,p)=>s+ncfRow(p).count,0) + e('a3cnt') + e('a9cnt') - e('a10cnt');
+  const c11monto = AUTO_NCF.reduce((s,p)=>s+ncfRow(p).monto,0) + e('a3') + e('a9') - e('a10');
+
+  // Sec V: Anexo A c33 total retenciones
+  const aV_c33 = e('a27') + e('a28') + e('a29') + e('a30') + e('a32');
+
+  // Sec VI: constructoras totales
+  const a37TF = e('a34TF') + e('a35TF');
+  const a37M  = e('a35M')  + e('a36M');
+
+  // Sec VII: comisionistas
+  const c41TF   = e('c39TF') + e('c40TF');
+  const c42Monto = e('c39Monto') + e('c40Monto');
+
+  // Sec IX: ITBIS pagado totales por fila
+  const a48l = e('a45l')+e('a46l')+e('a47l'), a48s = e('a45s')+e('a46s')+e('a47s'), a48i = e('a45i')+e('a46i')+e('a47i');
+  const a52l = e('a49l')+e('a50l')+e('a51l'), a52s = e('a49s')+e('a50s')+e('a51s'), a52i = e('a49i')+e('a50i')+e('a51i');
+  const a56l = a52l + e('a53l'), a56s = a52s + e('a53s'), a56i = a52i + e('a53i');
+
+  // IT-1 casillas
+  const it1_c9  = e('c2')+e('c3')+e('c4')+e('c5')+e('c8');
+  const it1_c11 = c?.c10 ?? 0;
+  const it1_c10 = it1_c11;
+  const it1_c16 = c?.c15 ?? 0;
+  const it1_c21 = c?.c20 ?? 0;
+  const it1_c22 = a56l;             // Anexo A c56 compras locales
+  const it1_c23 = a56s;             // Anexo A c56 servicios
+  const it1_c24 = a56i;             // Anexo A c56 importaciones
+  const it1_c25 = a56l + a56s + a56i;
+  const it1_c26 = Math.max(0, it1_c21 - it1_c25);
+  const it1_c27 = Math.max(0, it1_c25 - it1_c21);
+  const it1_c30 = aV_c33;           // Total retenciones del Anexo A
+  const it1_c33 = Math.max(0, it1_c26 - e('c28') - e('c29') - it1_c30 - e('c31') - e('c32'));
+  const it1_c34 = Math.max(0, it1_c27 + e('c28') + e('c29') + it1_c30 + e('c31') + e('c32') - it1_c26);
+  const it1_c35 = Math.round(it1_c33 * e('c35pct')) / 100;
+  const it1_c36 = Math.round(it1_c33 * e('c36pct')) / 100;
+  const totalGeneral = it1_c33 + it1_c35 + it1_c36 + e('c37');
 
   return (
     <AdminShell
@@ -416,7 +462,12 @@ export default function PageIT1() {
                 {[
                   { num: 1, label: 'Comprobantes válidos para crédito fiscal (01 y 31)', prefix: 'B01' },
                   { num: 2, label: 'Comprobantes consumo (02 y 32)', prefix: 'B02' },
-                  { num: 3, label: 'Comprobantes nota de débito (03 y 33)', prefix: 'B03' },
+                ].map(r => {
+                  const d2 = ncfRow(r.prefix);
+                  return <RowNcf key={r.num} num={r.num} label={r.label} count={d2.count} monto={d2.monto} />;
+                })}
+                <RowNcf num={3} label="Comprobantes nota de débito (03 y 33)" count={e('a3cnt')} monto={e('a3')} onCount={setE('a3cnt')} onMonto={setE('a3')} />
+                {[
                   { num: 4, label: 'Comprobantes nota de crédito (04 y 34)', prefix: 'B04' },
                   { num: 5, label: 'Comprobantes registro único de ingresos (12)', prefix: 'B12' },
                   { num: 6, label: 'Comprobantes registro regímenes especiales (14 y 44)', prefix: 'B14' },
@@ -426,13 +477,13 @@ export default function PageIT1() {
                   const d2 = ncfRow(r.prefix);
                   return <RowNcf key={r.num} num={r.num} label={r.label} count={d2.count} monto={d2.monto} />;
                 })}
-                <RowNcf num={9} label="Otras operaciones (Positivas)" count={0} monto={0} />
-                <RowNcf num={10} label="Otras operaciones (Negativas)" count={0} monto={0} />
+                <RowNcf num={9} label="Otras operaciones (Positivas)" count={e('a9cnt')} monto={e('a9')} onCount={setE('a9cnt')} onMonto={setE('a9')} />
+                <RowNcf num={10} label="Otras operaciones (Negativas)" count={e('a10cnt')} monto={e('a10')} onCount={setE('a10cnt')} onMonto={setE('a10')} />
                 <div className="flex items-center gap-3 py-2 px-4 bg-slate-50">
                   <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">11</span>
                   <span className="flex-1 text-sm font-semibold text-slate-800">TOTAL DE OPERACIONES</span>
-                  <span className="w-20 text-right tabular-nums text-sm font-bold text-slate-900">{ncfTotal.count}</span>
-                  <span className="w-36 text-right tabular-nums text-sm font-bold text-slate-900">{formatCurrency(ncfTotal.monto)}</span>
+                  <span className="w-20 text-right tabular-nums text-sm font-bold text-slate-900">{c11count}</span>
+                  <span className="w-36 text-right tabular-nums text-sm font-bold text-slate-900">{formatCurrency(c11monto)}</span>
                 </div>
               </Sec>
 
@@ -473,13 +524,13 @@ export default function PageIT1() {
                   <span className="flex-1 text-xs font-semibold uppercase text-slate-400">OPERACIONES</span>
                   <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Monto</span>
                 </div>
-                <Row num={27} label="Pagos computables por retenciones (Norma No. 08-04)" value={0} />
-                <Row num={28} label="Pagos computables por ventas de pasajes de transporte aéreo (Norma No. 02-05) (BSP-IATA)" value={0} />
-                <Row num={29} label="Pagos computables por otras retenciones (Norma No. 02-05)" value={data.compras.itbisRetenido} />
-                <Row num={30} label="Pagos computables por ventas de paquetes de alojamiento y ocupación" value={0} />
+                <Row num={27} label="Pagos computables por retenciones (Norma No. 08-04)" value={e('a27')} editable onEdit={setE('a27')} />
+                <Row num={28} label="Pagos computables por ventas de pasajes de transporte aéreo (Norma No. 02-05) (BSP-IATA)" value={e('a28')} editable onEdit={setE('a28')} />
+                <Row num={29} label="Pagos computables por otras retenciones (Norma No. 02-05)" value={e('a29')} editable onEdit={setE('a29')} />
+                <Row num={30} label="Pagos computables por ventas de paquetes de alojamiento y ocupación" value={e('a30')} editable onEdit={setE('a30')} />
                 <Row num={31} label="Crédito por retención realizada por entidades del estado" value={0} />
-                <Row num={32} label="Pagos computables por ITBIS percibido" value={0} />
-                <Row num={33} label="TOTAL PAGOS COMPUTABLE POR RETENCIÓN/PERCEPCIÓN" value={it1_c30} hi />
+                <Row num={32} label="Pagos computables por ITBIS percibido" value={e('a32')} editable onEdit={setE('a32')} />
+                <Row num={33} label="TOTAL PAGOS COMPUTABLE POR RETENCIÓN/PERCEPCIÓN" value={aV_c33} hi />
               </Sec>
 
               <Sec title="VI. Operaciones de constructoras" open={false}>
@@ -489,23 +540,32 @@ export default function PageIT1() {
                   <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Total facturado</span>
                   <span className="w-36 text-right text-xs font-semibold uppercase text-slate-400">Monto</span>
                 </div>
-                {[
-                  { num: 34, label: 'Dirección técnica (Art. 4 Norma 07-07)' },
-                  { num: 35, label: 'Contrato de administración (Art. 4 Párrafo I, Norma 07-07)' },
-                  { num: 36, label: 'Asesorías/Honorarios' },
-                ].map(r => (
-                  <div key={r.num} className="flex items-center gap-3 border-b border-slate-100 py-2 px-4">
-                    <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">{r.num}</span>
-                    <span className="flex-1 text-sm text-slate-600">{r.label}</span>
-                    <span className="w-36 text-right text-sm text-slate-300 tabular-nums">{formatCurrency(0)}</span>
-                    <span className="w-36 text-right text-sm text-slate-300 tabular-nums">{formatCurrency(0)}</span>
-                  </div>
-                ))}
+                {/* 34: solo TF editable */}
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 hover:bg-slate-50/40">
+                  <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">34</span>
+                  <span className="flex-1 text-sm text-slate-600">Dirección técnica (Art. 4 Norma 07-07)</span>
+                  <EditNum value={e('a34TF')} onChange={setE('a34TF')} />
+                  <span className="w-36 text-right text-sm text-slate-300 tabular-nums">{formatCurrency(0)}</span>
+                </div>
+                {/* 35: TF y Monto editables */}
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 hover:bg-slate-50/40">
+                  <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">35</span>
+                  <span className="flex-1 text-sm text-slate-600">Contrato de administración (Art. 4 Párrafo I, Norma 07-07)</span>
+                  <EditNum value={e('a35TF')} onChange={setE('a35TF')} />
+                  <EditNum value={e('a35M')} onChange={setE('a35M')} />
+                </div>
+                {/* 36: solo Monto editable */}
+                <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 hover:bg-slate-50/40">
+                  <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">36</span>
+                  <span className="flex-1 text-sm text-slate-600">Asesorías/Honorarios</span>
+                  <span className="w-36 text-right text-sm text-slate-300 tabular-nums">{formatCurrency(0)}</span>
+                  <EditNum value={e('a36M')} onChange={setE('a36M')} />
+                </div>
                 <div className="flex items-center gap-3 border-b border-slate-100 py-2 px-4 bg-slate-50">
                   <span className="w-7 shrink-0 text-center text-xs font-bold text-slate-400">37</span>
                   <span className="flex-1 text-sm font-semibold text-slate-800">Total operaciones constructoras</span>
-                  <span className="w-36 text-right text-sm font-bold text-slate-300 tabular-nums">{formatCurrency(0)}</span>
-                  <span className="w-36 text-right text-sm font-bold text-slate-300 tabular-nums">{formatCurrency(0)}</span>
+                  <span className="w-36 text-right text-sm font-bold text-slate-900 tabular-nums">{formatCurrency(a37TF)}</span>
+                  <span className="w-36 text-right text-sm font-bold text-slate-900 tabular-nums">{formatCurrency(a37M)}</span>
                 </div>
                 <Row num={38} label="Operaciones no sujetas a ITBIS por servicios de construcción" value={0} />
               </Sec>
@@ -546,20 +606,20 @@ export default function PageIT1() {
                   <span className="w-24 text-right text-xs font-semibold uppercase text-slate-400">Total</span>
                 </div>
                 <SubHeader label="A) No deducible (llevado al costo / gasto)" />
-                <RowDouble4 num={45} label="En operaciones de productores de bienes o servicios exentos" local={0} servicios={0} importaciones={0} />
-                <RowDouble4 num={46} label="A incluir en activos (categoría 1)" local={0} servicios={0} importaciones={0} />
-                <RowDouble4 num={47} label="Otros ITBIS pagados no deducibles" local={0} servicios={0} importaciones={0} />
-                <RowDouble4 num={48} label="TOTAL ITBIS NO DEDUCIBLES" local={0} servicios={0} importaciones={0} hi />
+                <RowDouble4 num={45} label="En operaciones de productores de bienes o servicios exentos" local={e('a45l')} servicios={e('a45s')} importaciones={e('a45i')} onLocal={setE('a45l')} onServ={setE('a45s')} onImport={setE('a45i')} />
+                <RowDouble4 num={46} label="A incluir en activos (categoría 1)" local={e('a46l')} servicios={e('a46s')} importaciones={e('a46i')} onLocal={setE('a46l')} onServ={setE('a46s')} onImport={setE('a46i')} />
+                <RowDouble4 num={47} label="Otros ITBIS pagados no deducibles" local={e('a47l')} servicios={e('a47s')} importaciones={e('a47i')} onLocal={setE('a47l')} onServ={setE('a47s')} onImport={setE('a47i')} />
+                <RowDouble4 num={48} label="TOTAL ITBIS NO DEDUCIBLES" local={a48l} servicios={a48s} importaciones={a48i} hi />
                 <SubHeader label="B) Deducible" />
-                <RowDouble4 num={49} label="En la producción y/o venta de bienes exportados" local={0} servicios={0} importaciones={0} />
-                <RowDouble4 num={50} label="En la producción y/o venta de bienes gravados" local={data.compras.itbisAdelantado} servicios={0} importaciones={0} />
-                <RowDouble4 num={51} label="En la prestación de servicios gravados" local={0} servicios={0} importaciones={0} />
-                <RowDouble4 num={52} label="TOTAL ITBIS DEDUCIBLE NO SUJETO A PROPORCIONALIDAD" local={data.compras.itbisAdelantado} servicios={0} importaciones={0} hi />
+                <RowDouble4 num={49} label="En la producción y/o venta de bienes exportados" local={e('a49l')} servicios={e('a49s')} importaciones={e('a49i')} onLocal={setE('a49l')} onServ={setE('a49s')} onImport={setE('a49i')} />
+                <RowDouble4 num={50} label="En la producción y/o venta de bienes gravados" local={e('a50l')} servicios={e('a50s')} importaciones={e('a50i')} onLocal={setE('a50l')} onServ={setE('a50s')} onImport={setE('a50i')} />
+                <RowDouble4 num={51} label="En la prestación de servicios gravados" local={e('a51l')} servicios={e('a51s')} importaciones={e('a51i')} onLocal={setE('a51l')} onServ={setE('a51s')} onImport={setE('a51i')} />
+                <RowDouble4 num={52} label="TOTAL ITBIS DEDUCIBLE NO SUJETO A PROPORCIONALIDAD" local={a52l} servicios={a52s} importaciones={a52i} hi />
                 <SubHeader label="C) ITBIS sujeto a proporcionalidad" />
-                <RowDouble4 num={53} label="ITBIS sujeto a proporcionalidad" local={0} servicios={0} importaciones={0} />
+                <RowDouble4 num={53} label="ITBIS sujeto a proporcionalidad" local={e('a53l')} servicios={e('a53s')} importaciones={e('a53i')} onLocal={setE('a53l')} onServ={setE('a53s')} onImport={setE('a53i')} />
                 <RowDouble4 num={54} label="Coeficiente de proporcionalidad" local={0} servicios={0} importaciones={0} />
                 <RowDouble4 num={55} label="ITBIS admitido por aplicación de proporcionalidad" local={0} servicios={0} importaciones={0} />
-                <RowDouble4 num={56} label="TOTAL ITBIS DEDUCIBLE" local={data.compras.itbisAdelantado} servicios={0} importaciones={0} hi />
+                <RowDouble4 num={56} label="TOTAL ITBIS DEDUCIBLE" local={a56l} servicios={a56s} importaciones={a56i} hi />
               </Sec>
             </div>
           )}
