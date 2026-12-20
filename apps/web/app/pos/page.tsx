@@ -48,6 +48,16 @@ import {
 
 type PaymentMethod = 'CASH' | 'CARD' | 'TRANSFER';
 
+interface PosCustomer {
+  id: string;
+  name: string;
+  docType: string;
+  docNumber: string | null;
+  phone: string | null;
+  balance: number;
+  creditLimit: number;
+}
+
 interface TenantProfile {
   name: string;
   commercialName?: string | null;
@@ -109,7 +119,7 @@ function ProductImage({ product }: { product: PosProduct }) {
 }
 
 export default function POSPage() {
-  const { user, logout, setLicenseBlocked } = useAuth();
+  const { user, logout, setLicenseBlocked, can } = useAuth();
   const router = useRouter();
   const tenantId = user?.tenantId ?? '';
   const searchRef = useRef<HTMLInputElement>(null);
@@ -170,6 +180,30 @@ export default function POSPage() {
   const [showShiftDetails, setShowShiftDetails] = useState(false);
   const [showCashMovement, setShowCashMovement] = useState(false);
   const [shiftRefreshKey, setShiftRefreshKey] = useState(0);
+
+  // ── Customer selection ────────────────────────────────────────────────
+  const [selectedCustomer, setSelectedCustomer] = useState<PosCustomer | null>(null);
+  const [showCustomerModal, setShowCustomerModal] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerList, setCustomerList] = useState<PosCustomer[]>([]);
+  const [customerLoading, setCustomerLoading] = useState(false);
+  const [showNewCustomerForm, setShowNewCustomerForm] = useState(false);
+  const [newCustName, setNewCustName] = useState('');
+  const [newCustDocType, setNewCustDocType] = useState('RNC');
+  const [newCustDocNumber, setNewCustDocNumber] = useState('');
+  const [newCustPhone, setNewCustPhone] = useState('');
+  const [newCustBusy, setNewCustBusy] = useState(false);
+  const [newCustError, setNewCustError] = useState('');
+
+  // ── Credit checkout ───────────────────────────────────────────────────
+  const [showCreditModal, setShowCreditModal] = useState(false);
+  const [creditCount, setCreditCount] = useState('3');
+  const [creditFreq, setCreditFreq] = useState('MONTHLY');
+  const [creditIntervalDays, setCreditIntervalDays] = useState('10');
+  const [creditDown, setCreditDown] = useState('0');
+  const [creditMora, setCreditMora] = useState('0');
+  const [creditBusy, setCreditBusy] = useState(false);
+  const [creditError, setCreditError] = useState('');
 
   const { isOnline, pendingCount, syncing, syncNow } = useOfflineSync(tenantId);
 
@@ -261,6 +295,108 @@ export default function POSPage() {
   }, [tenantId, setLicenseBlocked]);
 
   useEffect(() => { loadCashSession(); }, [loadCashSession]);
+
+  // ── Customers ─────────────────────────────────────────────────────────
+  const loadCustomers = useCallback(async (search?: string) => {
+    if (!tenantId) return;
+    setCustomerLoading(true);
+    try {
+      const params = new URLSearchParams({ onlyActive: 'true' });
+      if (search?.trim()) params.set('search', search.trim());
+      const data = await apiFetch<PosCustomer[]>(`/customers?${params}`, tenantId);
+      setCustomerList(data);
+    } catch { /* non-critical */ }
+    finally { setCustomerLoading(false); }
+  }, [tenantId]);
+
+  const selectCustomer = (c: PosCustomer) => {
+    setSelectedCustomer(c);
+    setShowCustomerModal(false);
+    setCustomerSearch('');
+    // Si la factura necesita RNC, autocompleta desde el cliente
+    if (c.docNumber) {
+      setClientRnc(c.docNumber);
+      setClientName(c.name);
+    }
+  };
+
+  const clearCustomer = () => {
+    setSelectedCustomer(null);
+    setClientRnc('');
+    setClientName('');
+    setRncLookup('idle');
+  };
+
+  const createCustomerInline = async () => {
+    if (!newCustName.trim()) return;
+    setNewCustBusy(true);
+    setNewCustError('');
+    try {
+      const created = await apiFetch<PosCustomer>('/customers', tenantId, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newCustName.trim(),
+          docType: newCustDocType,
+          docNumber: newCustDocNumber.replace(/\D/g, '') || undefined,
+          phone: newCustPhone.trim() || undefined,
+        }),
+      });
+      selectCustomer(created);
+      setShowNewCustomerForm(false);
+      setNewCustName(''); setNewCustDocNumber(''); setNewCustPhone('');
+    } catch (e) {
+      setNewCustError(e instanceof Error ? e.message : 'Error creando cliente');
+    } finally { setNewCustBusy(false); }
+  };
+
+  // ── Credit checkout ───────────────────────────────────────────────────
+  /** Calcula la fecha de la primera cuota automáticamente según la frecuencia. */
+  function calcFirstDueDate(freq: string, intervalDays: number): string {
+    const d = new Date();
+    if (freq === 'DAILY') d.setDate(d.getDate() + 1);
+    else if (freq === 'WEEKLY') d.setDate(d.getDate() + 7);
+    else if (freq === 'BIWEEKLY') d.setDate(d.getDate() + 14);
+    else if (freq === 'CUSTOM') d.setDate(d.getDate() + Math.max(1, intervalDays));
+    else d.setMonth(d.getMonth() + 1); // MONTHLY
+    return d.toISOString().slice(0, 10);
+  }
+
+  const finalizeCreditSale = async () => {
+    if (!selectedCustomer) return;
+    setCreditBusy(true);
+    setCreditError('');
+    try {
+      const firstDue = calcFirstDueDate(creditFreq, parseInt(creditIntervalDays) || 10);
+      const result = await apiFetch<{ sale: { id: string; invoiceNumber: string | null; total: number } }>(
+        '/credit/checkout', tenantId,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            customerId: selectedCustomer.id,
+            items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, unitPrice: i.unitPrice, isLoose: i.isLoose })),
+            downPayment: parseFloat(creditDown) || 0,
+            installmentsCount: parseInt(creditCount) || 1,
+            frequency: creditFreq,
+            intervalDays: creditFreq === 'CUSTOM' ? parseInt(creditIntervalDays) || 10 : undefined,
+            firstDueDate: firstDue,
+            lateFeePercent: parseFloat(creditMora) || 0,
+            ncfType: receiptType,
+            clientRnc: receiptConfig.needsRnc ? clientRnc : undefined,
+            applyItbis,
+            discountAmount: discountAmount > 0 ? discountAmount : undefined,
+          }),
+        },
+      );
+      setShowCreditModal(false);
+      setLastSale({ ncf: null, total: result.sale.total, totalReceived: parseFloat(creditDown) || 0, totalChange: 0 });
+      setCart([]);
+      setDiscountAmount(0);
+      clearCustomer();
+      setCreditCount('3'); setCreditFreq('MONTHLY'); setCreditDown('0'); setCreditMora('0');
+    } catch (e) {
+      setCreditError(e instanceof Error ? e.message : 'Error procesando crédito');
+    } finally { setCreditBusy(false); }
+  };
 
   // Load tenant workflow mode (cached locally so the POS boots fast offline).
   useEffect(() => {
@@ -1031,6 +1167,18 @@ export default function POSPage() {
                 <span className="text-[10px] font-normal text-zinc-400">F3</span>
                 Descuento
               </button>
+              {/* Cliente — solo cashier/admin; billers no tienen crédito */}
+              {can('customers.view') && (
+                <button
+                  onClick={() => { setShowCustomerModal(true); loadCustomers(customerSearch); }}
+                  className={`flex flex-col items-center gap-0.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                    selectedCustomer ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
+                  }`}
+                >
+                  <span className="text-[10px] font-normal text-zinc-400">F5</span>
+                  {selectedCustomer ? selectedCustomer.name.split(' ')[0] : 'Cliente'}
+                </button>
+              )}
               <button
                 onClick={focusLineQuantity}
                 className="flex flex-col items-center gap-0.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-600 transition-colors hover:bg-zinc-50"
@@ -1047,7 +1195,7 @@ export default function POSPage() {
               </button>
             </div>
 
-            {/* Fiscal status indicator — always visible so the cajero sabe qué tipo de comprobante está activo */}
+            {/* Fiscal status indicator */}
             <button
               onClick={() => setShowFiscalModal(true)}
               className={`mt-2 flex w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-xs transition-colors ${
@@ -1070,6 +1218,24 @@ export default function POSPage() {
               )}
               <span className="ml-auto text-zinc-400">F2 ›</span>
             </button>
+            {/* Cliente seleccionado */}
+            {selectedCustomer && (
+              <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs">
+                <span className="font-semibold text-indigo-800 truncate">{selectedCustomer.name}</span>
+                {selectedCustomer.docNumber && (
+                  <span className="font-mono text-indigo-500">{selectedCustomer.docNumber}</span>
+                )}
+                {Number(selectedCustomer.balance) > 0 && (
+                  <span className="rounded bg-rose-100 px-1.5 py-0.5 font-semibold text-rose-700">
+                    Balance RD$ {Number(selectedCustomer.balance).toFixed(2)}
+                  </span>
+                )}
+                <button
+                  onClick={(e) => { e.stopPropagation(); clearCustomer(); }}
+                  className="ml-auto text-indigo-400 hover:text-rose-500"
+                >✕</button>
+              </div>
+            )}
           </div>
 
           {/* Cart items (scrollable) */}
@@ -1196,7 +1362,7 @@ export default function POSPage() {
               </>
             ) : (
               <>
-                <div className="mb-3 grid grid-cols-3 gap-1.5">
+                <div className={`mb-3 grid gap-1.5 ${can('credit.sell') ? 'grid-cols-4' : 'grid-cols-3'}`}>
                   {([
                     ['CASH', 'F8', 'Efectivo'],
                     ['CARD', 'F9', 'Tarjeta'],
@@ -1212,6 +1378,19 @@ export default function POSPage() {
                       <span className="block font-bold">{key}</span>{label}
                     </button>
                   ))}
+                  {can('credit.sell') && (
+                    <button
+                      onClick={() => {
+                        if (!selectedCustomer) { setShowCustomerModal(true); loadCustomers(); return; }
+                        setCreditError(''); setShowCreditModal(true);
+                      }}
+                      disabled={cart.length === 0}
+                      className={`rounded-lg border py-2 text-xs font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
+                        selectedCustomer ? 'border-indigo-400 bg-indigo-50 text-indigo-700' : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
+                      }`}>
+                      <span className="block font-bold">F11</span>Crédito
+                    </button>
+                  )}
                 </div>
                 <button
                   onClick={() => setShowCheckout(true)}
@@ -1371,6 +1550,210 @@ export default function POSPage() {
               <button onClick={() => setShowFiscalModal(false)}
                 className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white hover:bg-emerald-700">
                 Listo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Customer picker modal ────────────────────────────────────── */}
+      {showCustomerModal && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-900/50 p-4 sm:items-center">
+          <div className="max-h-[85vh] w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-zinc-200 flex flex-col">
+            <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
+              <h3 className="text-base font-bold text-zinc-900">Seleccionar cliente</h3>
+              <button onClick={() => { setShowCustomerModal(false); setShowNewCustomerForm(false); }} className="text-zinc-400 hover:text-zinc-700">✕</button>
+            </div>
+            {!showNewCustomerForm ? (
+              <>
+                <div className="border-b border-zinc-200 px-4 py-3">
+                  <input
+                    autoFocus
+                    value={customerSearch}
+                    onChange={(e) => { setCustomerSearch(e.target.value); loadCustomers(e.target.value); }}
+                    placeholder="Buscar por nombre, cédula o RNC…"
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-indigo-400"
+                  />
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {selectedCustomer && (
+                    <button onClick={clearCustomer}
+                      className="flex w-full items-center gap-3 border-b border-zinc-100 px-4 py-2.5 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50">
+                      ✕ Quitar cliente seleccionado
+                    </button>
+                  )}
+                  {customerLoading ? (
+                    <p className="px-4 py-6 text-center text-sm text-zinc-400">Buscando…</p>
+                  ) : customerList.length === 0 ? (
+                    <p className="px-4 py-6 text-center text-sm text-zinc-400">Sin resultados</p>
+                  ) : (
+                    customerList.map((c) => (
+                      <button key={c.id} onClick={() => selectCustomer(c)}
+                        className={`flex w-full items-start gap-3 border-b border-zinc-100 px-4 py-3 text-left hover:bg-indigo-50 last:border-b-0 ${
+                          selectedCustomer?.id === c.id ? 'bg-indigo-50' : ''
+                        }`}>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-semibold text-zinc-900 truncate">{c.name}</p>
+                          <p className="text-xs text-zinc-500">
+                            {c.docNumber && <span className="font-mono">{c.docNumber}</span>}
+                            {c.phone && <span className="ml-2">{c.phone}</span>}
+                          </p>
+                        </div>
+                        {Number(c.balance) > 0 && (
+                          <span className="shrink-0 rounded bg-rose-100 px-1.5 py-0.5 text-xs font-semibold text-rose-700">
+                            Bal. {Number(c.balance).toFixed(2)}
+                          </span>
+                        )}
+                        {selectedCustomer?.id === c.id && (
+                          <span className="shrink-0 text-indigo-600 font-bold">✓</span>
+                        )}
+                      </button>
+                    ))
+                  )}
+                </div>
+                <div className="border-t border-zinc-200 px-4 py-3">
+                  {can('customers.manage') && (
+                    <button onClick={() => { setShowNewCustomerForm(true); setNewCustError(''); }}
+                      className="w-full rounded-xl border border-dashed border-zinc-300 py-2.5 text-sm font-semibold text-zinc-600 hover:border-indigo-400 hover:bg-indigo-50 hover:text-indigo-700">
+                      + Crear nuevo cliente
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-col flex-1 overflow-y-auto">
+                <div className="p-5 space-y-3">
+                  <p className="text-sm font-semibold text-zinc-700">Nuevo cliente</p>
+                  {newCustError && (
+                    <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{newCustError}</p>
+                  )}
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-zinc-600">Nombre *</label>
+                    <input autoFocus value={newCustName} onChange={(e) => setNewCustName(e.target.value)}
+                      placeholder="Nombre completo o razón social"
+                      className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-indigo-400" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-zinc-600">Tipo documento</label>
+                      <select value={newCustDocType} onChange={(e) => setNewCustDocType(e.target.value)}
+                        className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-indigo-400">
+                        <option value="CEDULA">Cédula</option>
+                        <option value="RNC">RNC</option>
+                        <option value="PASSPORT">Pasaporte</option>
+                        <option value="NONE">Ninguno</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-zinc-600">Número</label>
+                      <input value={newCustDocNumber} onChange={(e) => setNewCustDocNumber(e.target.value)}
+                        placeholder="Ej. 00112345678"
+                        className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm font-mono outline-none focus:border-indigo-400" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-zinc-600">Teléfono</label>
+                    <input value={newCustPhone} onChange={(e) => setNewCustPhone(e.target.value)}
+                      placeholder="809-000-0000"
+                      className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-indigo-400" />
+                  </div>
+                </div>
+                <div className="mt-auto flex gap-2 border-t border-zinc-200 p-4">
+                  <button onClick={() => setShowNewCustomerForm(false)}
+                    className="flex-1 rounded-xl border border-zinc-200 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50">
+                    Atrás
+                  </button>
+                  <button onClick={createCustomerInline} disabled={!newCustName.trim() || newCustBusy}
+                    className="flex-1 rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
+                    {newCustBusy ? 'Guardando…' : 'Crear y seleccionar'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Credit checkout modal ─────────────────────────────────────── */}
+      {showCreditModal && selectedCustomer && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-900/50 p-4 sm:items-center">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl ring-1 ring-zinc-200">
+            <div className="rounded-t-2xl border-b border-zinc-200 bg-indigo-50 px-6 py-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-indigo-500">Venta a crédito</p>
+              <p className="mt-0.5 text-lg font-black text-indigo-900">{selectedCustomer.name}</p>
+              <p className="text-sm tabular-nums text-indigo-700">Total: RD$ {grandTotal.toFixed(2)}</p>
+              {Number(selectedCustomer.balance) > 0 && (
+                <p className="mt-1 text-xs text-rose-600 font-semibold">Balance pendiente: RD$ {Number(selectedCustomer.balance).toFixed(2)}</p>
+              )}
+            </div>
+            <div className="space-y-4 p-5">
+              {creditError && (
+                <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{creditError}</p>
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-zinc-600"># Cuotas</label>
+                  <input type="number" min={1} value={creditCount} onChange={(e) => setCreditCount(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm text-center tabular-nums font-bold outline-none focus:border-indigo-400" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-zinc-600">Frecuencia</label>
+                  <select value={creditFreq} onChange={(e) => setCreditFreq(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-indigo-400">
+                    <option value="DAILY">Diaria</option>
+                    <option value="WEEKLY">Semanal</option>
+                    <option value="BIWEEKLY">Quincenal</option>
+                    <option value="MONTHLY">Mensual</option>
+                    <option value="CUSTOM">Cada X días…</option>
+                  </select>
+                </div>
+                {creditFreq === 'CUSTOM' && (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-zinc-600">Cada cuántos días</label>
+                    <input type="number" min={1} value={creditIntervalDays} onChange={(e) => setCreditIntervalDays(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm tabular-nums outline-none focus:border-indigo-400" />
+                  </div>
+                )}
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-zinc-600">Inicial (RD$)</label>
+                  <input type="number" min={0} value={creditDown} onChange={(e) => setCreditDown(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm tabular-nums outline-none focus:border-indigo-400" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-zinc-600">Mora (%)</label>
+                  <input type="number" min={0} step="0.5" value={creditMora} onChange={(e) => setCreditMora(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm tabular-nums outline-none focus:border-indigo-400" />
+                </div>
+              </div>
+              {/* Primera cuota — calculada automáticamente */}
+              <div className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2.5 text-xs">
+                <span className="text-indigo-500">1ra cuota:</span>
+                <span className="ml-2 font-bold text-indigo-900">
+                  {new Date(calcFirstDueDate(creditFreq, parseInt(creditIntervalDays) || 10) + 'T12:00:00').toLocaleDateString('es-DO', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                </span>
+              </div>
+              {/* Resumen */}
+              <div className="rounded-lg bg-zinc-50 p-3 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Financiado</span>
+                  <span className="font-bold tabular-nums text-zinc-900">RD$ {Math.max(0, grandTotal - (parseFloat(creditDown) || 0)).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Cuota estimada</span>
+                  <span className="font-bold tabular-nums text-indigo-700">
+                    RD$ {(Math.max(0, grandTotal - (parseFloat(creditDown) || 0)) / Math.max(1, parseInt(creditCount) || 1)).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-3 border-t border-zinc-200 px-5 py-4">
+              <button onClick={() => setShowCreditModal(false)}
+                className="flex-1 rounded-xl border border-zinc-200 py-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50">
+                Cancelar
+              </button>
+              <button onClick={finalizeCreditSale} disabled={creditBusy || cart.length === 0}
+                className="flex-1 rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
+                {creditBusy ? 'Procesando…' : 'Crear crédito'}
               </button>
             </div>
           </div>
