@@ -1075,6 +1075,30 @@ export default function POSPage() {
                 Vaciar
               </button>
             </div>
+
+            {/* Fiscal status indicator — always visible so the cajero sabe qué tipo de comprobante está activo */}
+            <button
+              onClick={() => setShowFiscalModal(true)}
+              className={`mt-2 flex w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-xs transition-colors ${
+                fiscalMode
+                  ? 'border-amber-200 bg-amber-50 hover:bg-amber-100'
+                  : 'border-zinc-200 bg-zinc-50 hover:bg-zinc-100'
+              }`}
+            >
+              <span className={`font-semibold ${fiscalMode ? 'text-amber-700' : 'text-zinc-500'}`}>
+                {receiptConfig.label}
+              </span>
+              {applyItbis && (
+                <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-700">ITBIS 18%</span>
+              )}
+              {clientName && (
+                <span className="truncate text-zinc-500">{clientName}</span>
+              )}
+              {clientRnc && !clientName && (
+                <span className="font-mono text-zinc-500">{clientRnc}</span>
+              )}
+              <span className="ml-auto text-zinc-400">F2 ›</span>
+            </button>
           </div>
 
           {/* Cart items (scrollable) */}
