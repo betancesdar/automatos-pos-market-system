@@ -183,6 +183,7 @@ export class CatalogService {
         quantityMax: data.quantityMax ?? 0,
         categoryId: data.categoryId || null,
         zoneId: data.zoneId || null,
+        brand: data.brand?.trim() || null,
         imageUrl: data.imageUrl?.trim() || null,
         tenantId,
       },
@@ -269,6 +270,7 @@ export class CatalogService {
         ...(data.categoryId !== undefined && { categoryId: data.categoryId || null }),
         ...(data.zoneId !== undefined && { zoneId: data.zoneId || null }),
         ...(data.imageUrl !== undefined && { imageUrl: data.imageUrl?.trim() || null }),
+        ...(data.brand !== undefined && { brand: data.brand?.trim() || null }),
       },
       include: { category: true, zone: true },
     });

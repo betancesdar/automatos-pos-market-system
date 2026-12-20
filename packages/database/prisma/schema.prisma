@@ -151,6 +151,7 @@ model Product {
   stock         Int         @default(0)
   quantityMin   Float       @default(0)
   quantityMax   Float?      @default(0)
+  brand         String?
   imageUrl      String?
   categoryId    String?
   category      Category?   @relation(fields: [categoryId], references: [id])

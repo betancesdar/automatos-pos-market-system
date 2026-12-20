@@ -24,6 +24,7 @@ export class CreateProductDto {
   stock?: number;
   quantityMin?: number;
   quantityMax?: number | null;
+  brand?: string;
   categoryId?: string;
   zoneId?: string;
   imageUrl?: string;
