@@ -255,12 +255,16 @@ export default function POSPage() {
   }, [tenantId, setLicenseBlocked]);
 
   // Instant client-side filter — no network round-trip on search/category change.
-  const products = useMemo(() => {
+  const filteredProducts = useMemo(() => {
     const term = search.trim().toLowerCase();
     return allProducts
       .filter((p) => activeCategory === 'TODOS' || p.category?.id === activeCategory)
       .filter((p) => !term || p.name.toLowerCase().includes(term) || (p.barcode ?? '').includes(term));
   }, [allProducts, search, activeCategory]);
+  // Cap display at 200 to avoid rendering thousands of cards at once.
+  const DISPLAY_CAP = 200;
+  const products = useMemo(() => filteredProducts.slice(0, DISPLAY_CAP), [filteredProducts]);
+  const productsCapped = filteredProducts.length > DISPLAY_CAP;
 
   useEffect(() => { loadProducts(); }, [loadProducts]);
 
@@ -309,6 +313,13 @@ export default function POSPage() {
     } catch { /* non-critical */ }
     finally { setCustomerLoading(false); }
   }, [tenantId]);
+
+  // Debounce customer search — avoids a fetch on every keystroke.
+  useEffect(() => {
+    if (!showCustomerModal) return;
+    const t = setTimeout(() => loadCustomers(customerSearch), 300);
+    return () => clearTimeout(t);
+  }, [customerSearch, showCustomerModal, loadCustomers]);
 
   const selectCustomer = (c: PosCustomer) => {
     setSelectedCustomer(c);
@@ -487,6 +498,9 @@ export default function POSPage() {
 
   const handleScan = async (barcode: string) => {
     if (!tenantId) return;
+    // Check in-memory catalog first to avoid a network round-trip on every scan.
+    const local = allProducts.find((p) => p.barcode === barcode || p.sku === barcode);
+    if (local) { addToCart(local); return; }
     try {
       const data = await apiFetch<{ product?: PosProduct; suggestion?: { name: string } }>(
         `/catalog/scan/${barcode}`, tenantId,
@@ -888,8 +902,8 @@ export default function POSPage() {
     );
   }
 
-  // ── Shared product panel content (used in both desktop panel & mobile drawer) ──
-  const ProductPanelContent = ({ onClose }: { onClose?: () => void }) => (
+  // ── Shared product panel content — render function (not a component) to avoid React remount ──
+  const renderProductPanel = (onClose?: () => void) => (
     <>
       {usingCachedCatalog && (
         <div className="border-b border-amber-200 bg-amber-50 px-4 py-1 text-center text-[11px] font-medium text-amber-800">
@@ -989,6 +1003,11 @@ export default function POSPage() {
           </div>
         )}
       </div>
+      {productsCapped && (
+        <div className="shrink-0 border-t border-zinc-100 bg-zinc-50 px-4 py-1.5 text-center text-[11px] text-zinc-400">
+          Mostrando {DISPLAY_CAP} de {filteredProducts.length} — refina la búsqueda para ver más
+        </div>
+      )}
     </>
   );
 
@@ -1093,7 +1112,7 @@ export default function POSPage() {
 
         {/* Desktop left panel: Products (always visible ≥ lg) */}
         <div className="hidden lg:flex lg:w-[65%] lg:flex-col lg:overflow-hidden lg:border-r lg:border-zinc-200 lg:bg-white">
-          <ProductPanelContent />
+          {renderProductPanel()}
         </div>
 
         {/* Mobile product drawer overlay (< lg) */}
@@ -1108,7 +1127,7 @@ export default function POSPage() {
                   Cerrar
                 </button>
               </div>
-              <ProductPanelContent onClose={() => setShowProducts(false)} />
+              {renderProductPanel(() => setShowProducts(false))}
             </div>
           </div>
         )}
@@ -1172,7 +1191,7 @@ export default function POSPage() {
               {/* Cliente — solo cashier/admin; billers no tienen crédito */}
               {can('customers.view') && (
                 <button
-                  onClick={() => { setShowCustomerModal(true); loadCustomers(customerSearch); }}
+                  onClick={() => setShowCustomerModal(true)}
                   className={`flex flex-col items-center gap-0.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
                     selectedCustomer ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
                   }`}
@@ -1383,7 +1402,7 @@ export default function POSPage() {
                   {can('credit.sell') && (
                     <button
                       onClick={() => {
-                        if (!selectedCustomer) { setShowCustomerModal(true); loadCustomers(); return; }
+                        if (!selectedCustomer) { setShowCustomerModal(true); return; }
                         setCreditError(''); setShowCreditModal(true);
                       }}
                       disabled={cart.length === 0}
@@ -1572,7 +1591,7 @@ export default function POSPage() {
                   <input
                     autoFocus
                     value={customerSearch}
-                    onChange={(e) => { setCustomerSearch(e.target.value); loadCustomers(e.target.value); }}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
                     placeholder="Buscar por nombre, cédula o RNC…"
                     className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-indigo-400"
                   />
