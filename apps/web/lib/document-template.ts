@@ -151,6 +151,256 @@ export function buildDocumentHtml(config: DocTemplateConfig, tenant: TenantInfo,
   </body></html>`;
 }
 
+// ── Conduce (delivery note / packing slip) ────────────────────────────────────
+
+export interface ConduceItem { description: string; sku?: string | null; qty: number; unit?: string | null; delivered: boolean }
+export interface ConduceData {
+  number: string;
+  date: string;
+  invoiceRef?: string | null;
+  client: { name: string; doc?: string | null; address?: string | null; phone?: string | null };
+  deliveryAddress?: string | null;
+  items: ConduceItem[];
+  notes?: string | null;
+}
+
+export function buildConduceHtml(config: DocTemplateConfig, tenant: TenantInfo, data: ConduceData): string {
+  const company = tenant.commercialName || tenant.name || 'Mi Negocio';
+  const c = config.color;
+  const base = { small: 12.5, medium: 13.5, large: 15.5 }[config.fontSize] ?? 13.5;
+  const h = config.header;
+
+  const rows = data.items.map((item) => `
+    <tr>
+      ${item.sku ? `<td>${escapeHtml(item.sku)}</td>` : '<td class="muted">—</td>'}
+      <td>${escapeHtml(item.description)}</td>
+      <td class="num">${item.qty}</td>
+      <td>${escapeHtml(item.unit ?? 'Und.')}</td>
+      <td class="center"><span class="check">${item.delivered ? '✓' : '□'}</span></td>
+    </tr>`).join('');
+
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Conduce No. ${escapeHtml(data.number)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Inter, system-ui, sans-serif; font-size: ${base}px; color: #334155; margin: 0; padding: 40px; }
+    .doc { max-width: 760px; margin: auto; }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid ${c}; padding-bottom: 14px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { height: 52px; width: 52px; object-fit: contain; }
+    .company { font-size: ${base + 7}px; font-weight: 700; color: ${c}; }
+    .head-right { text-align: right; font-size: ${base - 2}px; color: #64748b; }
+    .title-bar { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; background: ${c}10; border-left: 4px solid ${c}; padding: 10px 14px; border-radius: 0 8px 8px 0; }
+    .title-bar .label { font-size: ${base + 3}px; font-weight: 700; color: ${c}; letter-spacing: -0.02em; }
+    .title-bar .num { font-size: ${base + 5}px; font-weight: 800; color: ${c}; font-variant-numeric: tabular-nums; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+    .info-block { }
+    .info-block .lbl { font-size: ${base - 3}px; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; margin-bottom: 2px; }
+    .info-block .val { font-weight: 600; color: #1e293b; font-size: ${base}px; }
+    .muted { color: #94a3b8; font-size: ${base - 1}px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+    th { text-align: left; font-size: ${base - 3}px; text-transform: uppercase; color: #94a3b8; border-bottom: 2px solid ${c}30; padding: 7px 6px; }
+    td { padding: 10px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .center { text-align: center; }
+    .check { font-size: ${base + 4}px; color: #16a34a; }
+    .sig-row { display: flex; gap: 40px; margin-top: 48px; }
+    .sig { flex: 1; border-top: 1px solid #cbd5e1; padding-top: 6px; font-size: ${base - 2}px; color: #64748b; }
+    .foot { margin-top: 28px; border-top: 1px solid #e2e8f0; padding-top: 12px; font-size: ${base - 2}px; color: #94a3b8; text-align: center; }
+    @media print { body { padding: 0; } }
+  </style></head><body>
+  <div class="doc">
+    <div class="head">
+      <div class="brand">
+        ${h.logo && tenant.receiptLogoUrl ? `<img src="${escapeHtml(tenant.receiptLogoUrl)}" alt="logo">` : ''}
+        ${h.name ? `<div class="company">${escapeHtml(company)}</div>` : ''}
+      </div>
+      <div class="head-right">
+        ${tenant.rnc ? `RNC: ${escapeHtml(tenant.rnc)}<br>` : ''}
+        ${h.address && tenant.address ? `${escapeHtml(tenant.address)}<br>` : ''}
+        ${h.phone && tenant.phone ? escapeHtml(tenant.phone) : ''}
+      </div>
+    </div>
+    <div class="title-bar">
+      <span class="label">CONDUCE DE ENTREGA</span>
+      <span class="num">No. ${escapeHtml(data.number)}</span>
+    </div>
+    <div class="info-grid">
+      <div class="info-block">
+        <div class="lbl">Cliente</div>
+        <div class="val">${escapeHtml(data.client.name)}</div>
+        ${data.client.doc ? `<div class="muted">${escapeHtml(data.client.doc)}</div>` : ''}
+        ${data.client.phone ? `<div class="muted">Tel: ${escapeHtml(data.client.phone)}</div>` : ''}
+      </div>
+      <div class="info-block">
+        <div class="lbl">Fecha de entrega</div>
+        <div class="val">${new Date(data.date).toLocaleDateString('es-DO')}</div>
+        ${data.invoiceRef ? `<div class="muted">Factura: No. ${escapeHtml(data.invoiceRef)}</div>` : ''}
+      </div>
+      ${data.deliveryAddress ? `
+      <div class="info-block" style="grid-column:1/-1">
+        <div class="lbl">Dirección de entrega</div>
+        <div class="val">${escapeHtml(data.deliveryAddress)}</div>
+      </div>` : ''}
+    </div>
+    <table>
+      <thead><tr>
+        <th style="width:90px">SKU / Ref.</th>
+        <th>Descripción</th>
+        <th class="num" style="width:60px">Cant.</th>
+        <th style="width:70px">Unidad</th>
+        <th class="center" style="width:70px">Recibido</th>
+      </tr></thead>
+      <tbody>${rows || `<tr><td colspan="5" class="muted" style="text-align:center;padding:24px">Sin ítems</td></tr>`}</tbody>
+    </table>
+    ${data.notes ? `<div style="margin-top:16px;background:#f8fafc;border-radius:8px;padding:10px 14px;font-size:${base - 1}px;color:#475569"><strong>Notas:</strong> ${escapeHtml(data.notes)}</div>` : ''}
+    <div class="sig-row">
+      <div class="sig">Preparado por</div>
+      <div class="sig">Despachado por</div>
+      <div class="sig">Recibido conforme — Firma y fecha</div>
+    </div>
+    <div class="foot">Generado por Automatos · ${new Date().toLocaleDateString('es-DO')}</div>
+  </div>
+  <script>window.onload=function(){setTimeout(function(){window.print()},150)}</script>
+  </body></html>`;
+}
+
+// ── Orden de servicio ─────────────────────────────────────────────────────────
+
+export interface ServiceOrderItem { description: string; qty: number; unitPrice: number; total: number }
+export interface ServiceOrderData {
+  number: string;
+  date: string;
+  dueDate?: string | null;
+  client: { name: string; doc?: string | null; phone?: string | null; email?: string | null };
+  serviceType?: string | null;
+  technician?: string | null;
+  items: ServiceOrderItem[];
+  subtotal: number;
+  tax: number;
+  total: number;
+  status?: string | null;
+  notes?: string | null;
+  terms?: string | null;
+}
+
+export function buildServiceOrderHtml(config: DocTemplateConfig, tenant: TenantInfo, data: ServiceOrderData): string {
+  const company = tenant.commercialName || tenant.name || 'Mi Negocio';
+  const c = config.color;
+  const base = { small: 12.5, medium: 13.5, large: 15.5 }[config.fontSize] ?? 13.5;
+  const h = config.header;
+  const money = (n: number) => `RD$ ${n.toLocaleString('es-DO', { minimumFractionDigits: 2 })}`;
+
+  const statusColors: Record<string, string> = {
+    'Pendiente': '#f59e0b', 'En proceso': '#3b82f6', 'Completada': '#16a34a',
+    'Cancelada': '#ef4444', 'Entregada': '#8b5cf6',
+  };
+  const statusColor = data.status ? (statusColors[data.status] ?? '#64748b') : '#64748b';
+
+  const rows = data.items.map((item) => `
+    <tr>
+      <td>${escapeHtml(item.description)}</td>
+      <td class="num">${item.qty}</td>
+      <td class="num">${money(item.unitPrice)}</td>
+      <td class="num">${money(item.total)}</td>
+    </tr>`).join('');
+
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Orden de Servicio No. ${escapeHtml(data.number)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Inter, system-ui, sans-serif; font-size: ${base}px; color: #334155; margin: 0; padding: 40px; }
+    .doc { max-width: 760px; margin: auto; }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid ${c}; padding-bottom: 14px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { height: 52px; width: 52px; object-fit: contain; }
+    .company { font-size: ${base + 7}px; font-weight: 700; color: ${c}; }
+    .head-right { text-align: right; font-size: ${base - 2}px; color: #64748b; }
+    .meta { display: flex; justify-content: space-between; align-items: flex-start; margin-top: 18px; }
+    .meta-left .title { font-size: ${base + 5}px; font-weight: 800; color: ${c}; letter-spacing: -0.02em; }
+    .meta-left .num { font-size: ${base}px; color: #64748b; }
+    .meta-right { text-align: right; }
+    .status-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: ${base - 1}px; font-weight: 700; color: white; background: ${statusColor}; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; background: #f8fafc; border-radius: 10px; padding: 14px 16px; }
+    .info-block .lbl { font-size: ${base - 3}px; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; margin-bottom: 2px; }
+    .info-block .val { font-weight: 600; color: #1e293b; }
+    .muted { color: #94a3b8; font-size: ${base - 1}px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 18px; }
+    th { text-align: left; font-size: ${base - 3}px; text-transform: uppercase; color: #94a3b8; border-bottom: 2px solid ${c}30; padding: 7px 6px; }
+    td { padding: 10px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .totals { margin-top: 14px; display: flex; justify-content: flex-end; }
+    .totals .box { width: 240px; }
+    .totals .row { display: flex; justify-content: space-between; padding: 3px 0; font-size: ${base - 1}px; color: #475569; }
+    .totals .grand { border-top: 2px solid ${c}40; margin-top: 6px; padding-top: 8px; font-weight: 700; font-size: ${base + 3}px; color: ${c}; }
+    .sig-row { display: flex; gap: 40px; margin-top: 48px; }
+    .sig { flex: 1; border-top: 1px solid #cbd5e1; padding-top: 6px; font-size: ${base - 2}px; color: #64748b; }
+    .terms { margin-top: 20px; background: #f8fafc; border-radius: 8px; padding: 10px 14px; font-size: ${base - 2}px; color: #475569; }
+    .foot { margin-top: 28px; border-top: 1px solid #e2e8f0; padding-top: 12px; font-size: ${base - 2}px; color: #94a3b8; text-align: center; }
+    @media print { body { padding: 0; } }
+  </style></head><body>
+  <div class="doc">
+    <div class="head">
+      <div class="brand">
+        ${h.logo && tenant.receiptLogoUrl ? `<img src="${escapeHtml(tenant.receiptLogoUrl)}" alt="logo">` : ''}
+        ${h.name ? `<div class="company">${escapeHtml(company)}</div>` : ''}
+      </div>
+      <div class="head-right">
+        ${tenant.rnc ? `RNC: ${escapeHtml(tenant.rnc)}<br>` : ''}
+        ${h.address && tenant.address ? `${escapeHtml(tenant.address)}<br>` : ''}
+        ${h.phone && tenant.phone ? escapeHtml(tenant.phone) : ''}
+      </div>
+    </div>
+    <div class="meta">
+      <div class="meta-left">
+        <div class="title">ORDEN DE SERVICIO</div>
+        <div class="num">No. ${escapeHtml(data.number)}</div>
+      </div>
+      <div class="meta-right">
+        ${data.status ? `<div class="status-badge">${escapeHtml(data.status)}</div>` : ''}
+      </div>
+    </div>
+    <div class="info-grid">
+      <div class="info-block">
+        <div class="lbl">Cliente</div>
+        <div class="val">${escapeHtml(data.client.name)}</div>
+        ${data.client.doc ? `<div class="muted">${escapeHtml(data.client.doc)}</div>` : ''}
+        ${data.client.phone ? `<div class="muted">Tel: ${escapeHtml(data.client.phone)}</div>` : ''}
+        ${data.client.email ? `<div class="muted">${escapeHtml(data.client.email)}</div>` : ''}
+      </div>
+      <div class="info-block">
+        <div class="lbl">Fecha de orden</div>
+        <div class="val">${new Date(data.date).toLocaleDateString('es-DO')}</div>
+        ${data.dueDate ? `<div class="muted">Entrega: ${new Date(data.dueDate).toLocaleDateString('es-DO')}</div>` : ''}
+        ${data.serviceType ? `<div class="muted">Tipo: ${escapeHtml(data.serviceType)}</div>` : ''}
+        ${data.technician ? `<div class="muted">Técnico: ${escapeHtml(data.technician)}</div>` : ''}
+      </div>
+    </div>
+    <table>
+      <thead><tr>
+        <th>Servicio / Concepto</th>
+        <th class="num" style="width:60px">Cant.</th>
+        <th class="num" style="width:100px">Precio unit.</th>
+        <th class="num" style="width:100px">Total</th>
+      </tr></thead>
+      <tbody>${rows || `<tr><td colspan="4" class="muted" style="text-align:center;padding:24px">Sin ítems</td></tr>`}</tbody>
+    </table>
+    <div class="totals"><div class="box">
+      <div class="row"><span>Subtotal</span><span>${money(data.subtotal)}</span></div>
+      <div class="row"><span>ITBIS (18%)</span><span>${money(data.tax)}</span></div>
+      <div class="row grand"><span>Total</span><span>${money(data.total)}</span></div>
+    </div></div>
+    ${data.notes ? `<div class="terms"><strong>Notas:</strong> ${escapeHtml(data.notes)}</div>` : ''}
+    ${data.terms ? `<div class="terms"><strong>Términos:</strong> ${escapeHtml(data.terms)}</div>` : ''}
+    <div class="sig-row">
+      <div class="sig">Técnico responsable</div>
+      <div class="sig">Supervisado por</div>
+      <div class="sig">Recibido conforme — Firma y fecha</div>
+    </div>
+    <div class="foot">Generado por Automatos · ${new Date().toLocaleDateString('es-DO')}</div>
+  </div>
+  <script>window.onload=function(){setTimeout(function(){window.print()},150)}</script>
+  </body></html>`;
+}
+
 /**
  * Imprime un documento del negocio usando la plantilla preferida del tipo
  * (o un formato por defecto si el comercio no ha creado ninguna).

@@ -1241,7 +1241,9 @@ model DebitNote {
   status          String          @default("ISSUED") // ISSUED | APPLIED | CANCELLED
   ncf             String?
   ncfType         String?         @default("B03")
-  debitNoteType   String?         // INTERES | MORA | CARGO_ADICIONAL | AJUSTE | OTRO
+  debitNoteType   String?         // CORRIGE_TEXTO | CORRIGE_MONTOS
+  paymentMethod   String?         // Efectivo | Cheque | Transferencia | ...
+  plazo           String?         // Contado | 15 | 30 | 60 | 90
   date            DateTime?
   subtotal        Decimal         @default(0) @db.Decimal(14, 2)
   discount        Decimal         @default(0) @db.Decimal(14, 2)

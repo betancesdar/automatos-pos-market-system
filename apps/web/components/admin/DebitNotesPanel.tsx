@@ -9,7 +9,15 @@ import {
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 interface Customer { id: string; name: string; rnc?: string | null; phone?: string | null }
-interface CustomerSale { id: string; sale: { invoiceNumber: string; ncf?: string | null; total: string; createdAt: string } }
+interface CustomerSale {
+  id: string;
+  creditSaleId: string;
+  invoiceNumber: string;
+  ncf?: string | null;
+  total: string;
+  balance: string;
+  createdAt: string;
+}
 
 interface Line {
   description: string; quantity: string; unitPrice: string;
@@ -22,7 +30,8 @@ interface SavedDN {
   id: string; number: number; status: string; date?: string | null; notes?: string | null;
   total: string; subtotal: string; discount: string; tax: string; pendingAmount: string;
   ncfType?: string | null; debitNoteType?: string | null;
-  customerId?: string | null;
+  customerId?: string | null; saleId?: string | null;
+  paymentMethod?: string | null; plazo?: string | null;
   items: { id: string; description: string; quantity: string; unitPrice: string; discountPct: string; taxRate: string; reference?: string | null; total: string }[];
 }
 
@@ -35,12 +44,32 @@ const TAX_OPTIONS = [
   { value: '16', label: 'ITBIS 16%' },
 ];
 
+// DGII official debit note types (B03)
 const DN_TYPES = [
-  { value: 'INTERES', label: 'Intereses por mora' },
-  { value: 'MORA', label: 'Recargo por mora' },
-  { value: 'CARGO_ADICIONAL', label: 'Cargo adicional' },
-  { value: 'AJUSTE', label: 'Ajuste de precio' },
-  { value: 'OTRO', label: 'Otro motivo' },
+  { value: 'CORRIGE_TEXTO', label: 'Corrige texto del comprobante fiscal modificado' },
+  { value: 'CORRIGE_MONTOS', label: 'Corrige montos del NCF modificado' },
+];
+
+const PAYMENT_METHODS = [
+  'Efectivo',
+  'Cheque',
+  'Transferencia bancaria',
+  'Depósito bancario',
+  'Tarjeta de débito',
+  'Tarjeta de crédito',
+  'Venta a crédito',
+  'Permuta',
+  'Bonos o certificados de regalos',
+  'Otras formas de ventas',
+  'Compra a crédito',
+];
+
+const PLAZOS = [
+  { value: 'Contado', label: 'Contado (pago inmediato)' },
+  { value: '15', label: '15 días' },
+  { value: '30', label: '30 días' },
+  { value: '60', label: '60 días' },
+  { value: '90', label: '90 días' },
 ];
 
 const STATUS_TONES: Record<string, 'emerald' | 'amber' | 'rose' | 'slate'> = {
@@ -75,8 +104,11 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
 
   // Form state
   const [customerId, setCustomerId] = useState('');
+  const [saleId, setSaleId] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [debitNoteType, setDebitNoteType] = useState('INTERES');
+  const [debitNoteType, setDebitNoteType] = useState('CORRIGE_MONTOS');
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [plazo, setPlazo] = useState('Contado');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
 
@@ -109,17 +141,31 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
   const loadCustomerSales = useCallback(async (cid: string) => {
     if (!tenantId || !cid) { setCustomerSales([]); return; }
     try {
-      const sales = await apiFetch<CustomerSale[]>(`/debit-notes/customer-sales?customerId=${cid}`, tenantId);
-      setCustomerSales(Array.isArray(sales) ? sales : []);
+      const raw = await apiFetch<unknown>(`/debit-notes/customer-sales?customerId=${cid}`, tenantId);
+      // Normalize the response: backend returns CreditSale with nested sale
+      const rawArr = Array.isArray(raw) ? raw : [];
+      const normalized: CustomerSale[] = rawArr.map((r: unknown) => {
+        const rec = r as { id: string; sale?: { invoiceNumber?: string; ncf?: string | null; total?: string; createdAt?: string }; balance?: string; remainingBalance?: string };
+        return {
+          id: rec.id,
+          creditSaleId: rec.id,
+          invoiceNumber: rec.sale?.invoiceNumber ?? '—',
+          ncf: rec.sale?.ncf ?? null,
+          total: rec.sale?.total ?? '0',
+          balance: rec.balance ?? rec.remainingBalance ?? rec.sale?.total ?? '0',
+          createdAt: rec.sale?.createdAt ?? '',
+        };
+      });
+      setCustomerSales(normalized);
     } catch { setCustomerSales([]); }
   }, [tenantId]);
 
   useEffect(() => { loadList(); }, [loadList]);
 
   const openNew = async () => {
-    try { await loadMeta(); } catch { /* ignore */ }
-    setCustomerId(''); setDate(new Date().toISOString().slice(0, 10));
-    setDebitNoteType('INTERES'); setNotes('');
+    try { await loadMeta(); } catch (e) { alert(e instanceof Error ? e.message : 'Error al cargar datos'); return; }
+    setCustomerId(''); setSaleId(''); setDate(new Date().toISOString().slice(0, 10));
+    setDebitNoteType('CORRIGE_MONTOS'); setPaymentMethod(''); setPlazo('Contado'); setNotes('');
     setLines([emptyLine()]); setError('');
     setCustomerSales([]);
     setView('new');
@@ -127,13 +173,24 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
 
   const handleCustomerChange = (cid: string) => {
     setCustomerId(cid);
+    setSaleId('');
     loadCustomerSales(cid);
   };
 
   const selectedCustomer = customers.find((c) => c.id === customerId);
+  const selectedSale = customerSales.find((s) => s.id === saleId);
+
+  // Auto-fill notes when tipo + factura are selected
+  const autoRazon = (() => {
+    const typLabel = DN_TYPES.find(t => t.value === debitNoteType)?.label ?? '';
+    if (!selectedSale) return typLabel;
+    return `${typLabel} — Factura No. ${selectedSale.invoiceNumber}`;
+  })();
 
   const handleSave = async () => {
     setError('');
+    if (!saleId) { setError('Selecciona la factura de venta asociada'); return; }
+    if (!paymentMethod) { setError('Selecciona el método de pago'); return; }
     const validLines = lines.filter((l) => l.description.trim() && parseFloat(l.unitPrice) > 0);
     if (validLines.length === 0) { setError('Agrega al menos una línea con descripción y precio'); return; }
     setSaving(true);
@@ -143,9 +200,12 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
         body: JSON.stringify({
           tenantId,
           customerId: customerId || null,
+          saleId: saleId || null,
           date,
-          notes: notes || null,
+          notes: notes || autoRazon || null,
           debitNoteType,
+          paymentMethod,
+          plazo,
           items: validLines.map((l) => ({
             description: l.description.trim(),
             quantity: parseFloat(l.quantity) || 1,
@@ -205,7 +265,7 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
       <div className="space-y-5">
         <SectionHeader
           title="Notas de débito"
-          description="Cargos adicionales e intereses sobre facturas a clientes (NCF B03)"
+          description="Correcciones de texto o montos sobre comprobantes fiscales emitidos (NCF B03)"
           actions={canManage && <Button variant="primary" size="sm" onClick={openNew}>+ Nueva nota de débito</Button>}
         />
         <KpiStrip />
@@ -217,9 +277,9 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
               : (
                 <TableShell>
                   <thead className={theadClass}><tr>
-                    <th className={thClass}>No.</th>
+                    <th className={thClass}>No. B03</th>
                     <th className={thClass}>Cliente</th>
-                    <th className={thClass}>Concepto</th>
+                    <th className={thClass}>Tipo de corrección</th>
                     <th className={thClass}>Fecha</th>
                     <th className={thClass}>Estado</th>
                     <th className={thNum}>Pendiente</th>
@@ -228,10 +288,10 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
                   <tbody>
                     {items.map((n) => (
                       <tr key={n.id} className={trClass} onClick={() => { setSelected(n); setView('detail'); }}>
-                        <td className={`${tdClass} font-mono font-semibold text-slate-700`}>ND-{String(n.number).padStart(6, '0')}</td>
+                        <td className={`${tdClass} font-mono font-semibold text-slate-700`}>B03 {String(n.number).padStart(8, '0')}</td>
                         <td className={tdClass}>{n.customerId ? (customers.find(c => c.id === n.customerId)?.name ?? <span className="text-slate-400">Cliente</span>) : <span className="text-slate-400">Sin cliente</span>}</td>
                         <td className={tdClass}>
-                          <span className="text-xs text-slate-500">
+                          <span className="text-xs text-slate-600">
                             {DN_TYPES.find((t) => t.value === n.debitNoteType)?.label ?? n.debitNoteType ?? '—'}
                           </span>
                         </td>
@@ -254,12 +314,12 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
     return (
       <div className="space-y-5">
         {/* Header bar */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <button onClick={() => setView('list')} className="text-sm text-slate-500 hover:text-slate-800 transition-colors">← Volver</button>
           <h2 className="text-xl font-semibold text-slate-800">Nueva nota de débito</h2>
           {nextNum !== null && (
             <span className="ml-auto text-sm font-mono font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-lg">
-              ND-{String(nextNum).padStart(6, '0')}
+              NCF B03 {String(nextNum).padStart(8, '0')}
             </span>
           )}
         </div>
@@ -279,9 +339,9 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
             <SoftCard className="space-y-4">
               <p className="text-sm font-semibold text-slate-700">Información general</p>
               <div className="grid grid-cols-2 gap-4">
-                <Field label="Cliente">
+                <Field label="Cliente *">
                   <select value={customerId} onChange={(e) => handleCustomerChange(e.target.value)} className={inputClass}>
-                    <option value="">— Sin cliente —</option>
+                    <option value="">— Seleccionar cliente —</option>
                     {customers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.rnc ? ` (${c.rnc})` : ''}</option>)}
                   </select>
                 </Field>
@@ -290,16 +350,48 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
                 </Field>
               </div>
 
+              {/* Factura de venta asociada — required */}
+              <Field label="Factura de venta asociada *">
+                {!customerId ? (
+                  <div className={`${inputClass} bg-slate-50 text-slate-400 cursor-not-allowed flex items-center`}>
+                    Selecciona un cliente primero
+                  </div>
+                ) : customerSales.length === 0 ? (
+                  <div className={`${inputClass} bg-slate-50 text-slate-400 flex items-center`}>
+                    Este cliente no tiene facturas pendientes
+                  </div>
+                ) : (
+                  <select value={saleId} onChange={(e) => setSaleId(e.target.value)} className={inputClass}>
+                    <option value="">— Seleccionar factura —</option>
+                    {customerSales.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        No. {s.invoiceNumber}{s.ncf ? ` · ${s.ncf}` : ''} · Balance: {money(s.balance)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+
               <div className="grid grid-cols-2 gap-4">
-                <Field label="Concepto / Razón *">
+                <Field label="Tipo de nota de débito (DGII) *">
                   <select value={debitNoteType} onChange={(e) => setDebitNoteType(e.target.value)} className={inputClass}>
                     {DN_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                   </select>
                 </Field>
                 <Field label="NCF">
-                  <input value="B03 — Nota de Débito" readOnly className={`${inputClass} bg-slate-50 cursor-not-allowed opacity-70`} />
+                  <input value={`B03 ${nextNum !== null ? String(nextNum).padStart(8, '0') : '—'}`} readOnly className={`${inputClass} bg-slate-50 cursor-not-allowed opacity-70 font-mono`} />
                 </Field>
               </div>
+
+              {/* Razón auto-fill */}
+              <Field label="Razón / Concepto">
+                <input
+                  value={autoRazon}
+                  readOnly
+                  className={`${inputClass} bg-slate-50 opacity-80`}
+                  placeholder="Se generará automáticamente"
+                />
+              </Field>
 
               {selectedCustomer && (
                 <div className="flex gap-6 text-xs text-slate-500 border-t border-slate-100 pt-3">
@@ -307,19 +399,24 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
                   {selectedCustomer.phone && <span>Tel: <strong className="text-slate-700">{selectedCustomer.phone}</strong></span>}
                 </div>
               )}
+            </SoftCard>
 
-              {customerSales.length > 0 && (
-                <div className="border-t border-slate-100 pt-3">
-                  <p className="text-xs text-slate-500 mb-2 font-medium">Facturas pendientes del cliente</p>
-                  <div className="flex flex-wrap gap-2">
-                    {customerSales.map((cs) => (
-                      <span key={cs.id} className="text-xs bg-blue-50 text-blue-700 border border-blue-200 rounded-lg px-2 py-1">
-                        #{cs.sale.invoiceNumber} · {money(cs.sale.total)}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
+            {/* Payment terms */}
+            <SoftCard className="space-y-4">
+              <p className="text-sm font-semibold text-slate-700">Condiciones de pago</p>
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Método de pago *">
+                  <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className={inputClass}>
+                    <option value="">— Seleccionar método —</option>
+                    {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </Field>
+                <Field label="Plazo de pago">
+                  <select value={plazo} onChange={(e) => setPlazo(e.target.value)} className={inputClass}>
+                    {PLAZOS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                  </select>
+                </Field>
+              </div>
             </SoftCard>
 
             {/* Line items */}
@@ -386,9 +483,9 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
 
             {/* Notes */}
             <SoftCard className="space-y-3">
-              <p className="text-sm font-semibold text-slate-700">Notas internas</p>
+              <p className="text-sm font-semibold text-slate-700">Observaciones</p>
               <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)}
-                placeholder="Observaciones o instrucciones adicionales para el cliente…"
+                placeholder="Observaciones adicionales para el cliente…"
                 className={`${inputClass} w-full resize-none`} />
             </SoftCard>
           </div>
@@ -422,12 +519,22 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
 
                 <div className="pt-1 border-t border-slate-100 text-xs text-slate-400 space-y-1">
                   <div className="flex justify-between">
-                    <span>Concepto</span>
-                    <span className="font-medium text-slate-600">{DN_TYPES.find(t => t.value === debitNoteType)?.label ?? '—'}</span>
+                    <span>Tipo DGII</span>
+                    <span className="font-medium text-slate-600 text-right max-w-[140px] leading-tight">
+                      {DN_TYPES.find(t => t.value === debitNoteType)?.label ?? '—'}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span>NCF</span>
-                    <span className="font-medium text-slate-600">B03</span>
+                    <span className="font-medium text-slate-600 font-mono">B03</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Pago</span>
+                    <span className="font-medium text-slate-600">{paymentMethod || '—'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Plazo</span>
+                    <span className="font-medium text-slate-600">{plazo}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Moneda</span>
@@ -461,10 +568,10 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
 
     return (
       <div className="space-y-5">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <button onClick={() => { setSelected(null); setView('list'); }} className="text-sm text-slate-500 hover:text-slate-800 transition-colors">← Volver</button>
           <h2 className="text-xl font-semibold text-slate-800">
-            Nota de débito ND-{String(selected.number).padStart(6, '0')}
+            Nota de débito B03 {String(selected.number).padStart(8, '0')}
           </h2>
           <Pill tone={STATUS_TONES[selected.status] ?? 'slate'}>{STATUS_LABELS[selected.status] ?? selected.status}</Pill>
           {canManage && selected.status !== 'CANCELLED' && (
@@ -488,17 +595,29 @@ export function DebitNotesPanel({ tenantId, canManage }: { tenantId: string; can
                   <p className="font-semibold text-slate-800">{selected.date ? new Date(selected.date).toLocaleDateString('es-DO') : '—'}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Concepto</p>
+                  <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Tipo DGII</p>
                   <p className="font-semibold text-slate-800">{DN_TYPES.find(t => t.value === selected.debitNoteType)?.label ?? selected.debitNoteType ?? '—'}</p>
                 </div>
                 <div>
                   <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">NCF</p>
-                  <p className="font-semibold text-slate-800">{selected.ncfType ?? 'B03'}</p>
+                  <p className="font-semibold text-slate-800 font-mono">{selected.ncfType ?? 'B03'} {String(selected.number).padStart(8, '0')}</p>
                 </div>
+                {selected.paymentMethod && (
+                  <div>
+                    <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Método de pago</p>
+                    <p className="font-semibold text-slate-800">{selected.paymentMethod}</p>
+                  </div>
+                )}
+                {selected.plazo && (
+                  <div>
+                    <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Plazo</p>
+                    <p className="font-semibold text-slate-800">{selected.plazo === 'Contado' ? 'Contado' : `${selected.plazo} días`}</p>
+                  </div>
+                )}
               </div>
               {selected.notes && (
                 <div className="border-t border-slate-100 pt-3">
-                  <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Notas</p>
+                  <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Razón / Notas</p>
                   <p className="text-sm text-slate-600">{selected.notes}</p>
                 </div>
               )}

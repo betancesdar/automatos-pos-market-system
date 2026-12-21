@@ -22,7 +22,10 @@ export interface CreateDebitNoteInput {
 // ─── Full accounting interface ────────────────────────────────────────────────
 export interface CreateDebitNoteFullDto {
   customerId?: string | null;
+  saleId?: string | null;
   debitNoteType?: string | null;
+  paymentMethod?: string | null;
+  plazo?: string | null;
   date: string;
   notes?: string | null;
   currency?: string;
@@ -156,13 +159,16 @@ export class DebitNotesService {
         data: {
           tenantId,
           number,
-          reason: dto.debitNoteType ?? 'OTRO',
+          reason: dto.debitNoteType ?? 'CORRIGE_MONTOS',
           debitNoteType: dto.debitNoteType ?? null,
           customerId: dto.customerId ?? null,
+          saleId: dto.saleId ?? null,
           date: dto.date ? new Date(dto.date) : new Date(),
           currency: dto.currency ?? 'DOP',
           notes: dto.notes ?? null,
           ncfType: 'B03',
+          paymentMethod: dto.paymentMethod ?? null,
+          plazo: dto.plazo ?? null,
           subtotal,
           discount,
           tax,

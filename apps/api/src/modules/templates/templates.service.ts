@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
 
-const DOC_TYPES = ['FACTURA', 'COTIZACION', 'ORDEN_COMPRA', 'NOTA_CREDITO'];
+const DOC_TYPES = ['FACTURA', 'COTIZACION', 'ORDEN_COMPRA', 'NOTA_CREDITO', 'CONDUCE', 'ORDEN_SERVICIO'];
 
 export interface TemplateDto {
   name: string;
