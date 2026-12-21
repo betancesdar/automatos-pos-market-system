@@ -28,6 +28,8 @@ import { TemplatesModule } from './modules/templates/templates.module';
 import { AuditModule } from './common/audit.module';
 import { MigrationModule } from './modules/migration/migration.module';
 import { WarehouseModule } from './modules/warehouse/warehouse.module';
+import { CreditNotesModule } from './modules/credit-notes/credit-notes.module';
+import { DebitNotesModule } from './modules/debit-notes/debit-notes.module';
 import { TenantLicenseMiddleware } from './common/tenant-license.middleware';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { JwtAuthGuard, PermissionsGuard } from './common/auth.guard';
@@ -63,6 +65,8 @@ import { JwtAuthGuard, PermissionsGuard } from './common/auth.guard';
     AuditModule,
     MigrationModule,
     WarehouseModule,
+    CreditNotesModule,
+    DebitNotesModule,
   ],
   controllers: [AppController],
   providers: [

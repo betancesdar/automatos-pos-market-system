@@ -33,6 +33,11 @@ model Tenant {
   quoteCounter   Int      @default(0)
   // Atomic per-tenant promissory note (pagaré) counter
   promissoryCounter Int   @default(0)
+  // Atomic per-tenant credit/debit note counters
+  creditNoteCounter Int   @default(0)
+  debitNoteCounter  Int   @default(0)
+  // PIN requerido para aprobar devoluciones y notas de crédito/débito desde el POS
+  managerPin        String?
   // Thermal receipt configuration
   receiptLogoUrl String?
   commercialName String?
@@ -72,6 +77,8 @@ model Tenant {
   accountMappings   AccountMapping[]
   documentTemplates DocumentTemplate[]
   fiscalReports     FiscalReport[]
+  creditNotes       CreditNote[]
+  debitNotes        DebitNote[]
 }
 
 model User {
@@ -1015,4 +1022,68 @@ model FiscalReport {
 
   @@unique([tenantId, type, year, month])
   @@index([tenantId, type])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Notas de Crédito — devoluciones y ajustes que reducen el cobro al cliente
+// ─────────────────────────────────────────────────────────────────────────────
+model CreditNote {
+  id          String           @id @default(uuid())
+  tenantId    String
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number      Int
+  saleId      String?
+  customerId  String?
+  reason      String
+  status      String           @default("ISSUED") // ISSUED | APPLIED | CANCELLED
+  ncf         String?
+  total       Float
+  createdAt   DateTime         @default(now())
+  createdById String
+  items       CreditNoteItem[]
+
+  @@index([tenantId, createdAt])
+}
+
+model CreditNoteItem {
+  id           String     @id @default(uuid())
+  creditNoteId String
+  creditNote   CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+  productId    String?
+  description  String
+  quantity     Int
+  unitPrice    Float
+  total        Float
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Notas de Débito — cargos adicionales que incrementan el cobro al cliente
+// ─────────────────────────────────────────────────────────────────────────────
+model DebitNote {
+  id          String          @id @default(uuid())
+  tenantId    String
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number      Int
+  saleId      String?
+  customerId  String?
+  reason      String
+  status      String          @default("ISSUED") // ISSUED | APPLIED | CANCELLED
+  ncf         String?
+  total       Float
+  createdAt   DateTime        @default(now())
+  createdById String
+  items       DebitNoteItem[]
+
+  @@index([tenantId, createdAt])
+}
+
+model DebitNoteItem {
+  id          String    @id @default(uuid())
+  debitNoteId String
+  debitNote   DebitNote @relation(fields: [debitNoteId], references: [id], onDelete: Cascade)
+  productId   String?
+  description String
+  quantity    Int
+  unitPrice   Float
+  total       Float
 }

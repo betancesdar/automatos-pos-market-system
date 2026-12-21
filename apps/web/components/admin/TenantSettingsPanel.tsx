@@ -17,6 +17,7 @@ interface TenantData {
   phone: string | null;
   address: string | null;
   sellWithoutStock: boolean;
+  managerPin?: string | null;
   ncfSequences: NcfSequence[];
 }
 
@@ -33,6 +34,7 @@ export function TenantSettingsPanel({ tenantId }: { tenantId: string }) {
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [sellWithoutStock, setSellWithoutStock] = useState(false);
+  const [managerPin, setManagerPin] = useState('');
   const [sequences, setSequences] = useState<NcfSequence[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -48,6 +50,7 @@ export function TenantSettingsPanel({ tenantId }: { tenantId: string }) {
         setPhone(data.phone || '');
         setAddress(data.address || '');
         setSellWithoutStock(data.sellWithoutStock ?? false);
+        setManagerPin(data.managerPin ?? '');
         const merged = NCF_TYPES.map((t) => {
           const existing = data.ncfSequences.find((s) => s.type === t.type);
           return existing ?? { type: t.type, prefix: t.type === 'CREDITO_FISCAL' ? 'B01' : t.type === 'GUBERNAMENTAL' ? 'B15' : 'B02', nextValue: 1 };
@@ -82,6 +85,7 @@ export function TenantSettingsPanel({ tenantId }: { tenantId: string }) {
           phone,
           address,
           sellWithoutStock,
+          managerPin: managerPin || null,
           ncfSequences: sequences.map((s) => ({
             type: s.type,
             prefix: s.prefix,
@@ -174,6 +178,23 @@ export function TenantSettingsPanel({ tenantId }: { tenantId: string }) {
             </span>
           </span>
         </label>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <h3 className="mb-1 text-base font-bold text-slate-900">PIN de Gerencia</h3>
+        <p className="mb-4 text-sm text-slate-500">Requerido para autorizar devoluciones y emitir notas de crédito/débito desde el POS.</p>
+        <div className="max-w-xs">
+          <label className="mb-1 block text-sm font-medium text-slate-700">PIN (numérico, min. 4 dígitos)</label>
+          <input
+            type="password"
+            value={managerPin}
+            onChange={(e) => setManagerPin(e.target.value)}
+            placeholder="••••"
+            maxLength={8}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-indigo-500"
+          />
+          <p className="mt-1 text-xs text-slate-400">Déjalo vacío para desactivar la funcionalidad de notas.</p>
+        </div>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">

@@ -19,6 +19,7 @@ interface UpdateTenantInput {
   receiptFooter?: string;
   paperSize?: string;
   sellWithoutStock?: boolean;
+  managerPin?: string | null;
   ncfSequences?: NcfSequenceInput[];
 }
 
@@ -61,6 +62,7 @@ export class TenantService {
           receiptFooter: data.receiptFooter,
           paperSize: data.paperSize,
           ...(data.sellWithoutStock !== undefined && { sellWithoutStock: data.sellWithoutStock }),
+          ...(data.managerPin !== undefined && { managerPin: data.managerPin || null }),
         },
       });
 

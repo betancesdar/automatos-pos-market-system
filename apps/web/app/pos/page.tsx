@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic';
 import { BarcodeScanner } from '../../components/BarcodeScanner';
 import { ReceiptPrinter } from '../../components/ReceiptPrinter';
 import { printThermalReceiptHtml, type ThermalReceiptData } from '../../lib/thermal-receipt';
+import { printBusinessDocument } from '../../lib/document-template';
 import { QuickAddProductModal } from '../../components/QuickAddProductModal';
 import { OpenCashSessionModal } from '../../components/pos/OpenCashSessionModal';
 
@@ -205,6 +206,29 @@ export default function POSPage() {
   const [creditInterest, setCreditInterest] = useState('0');
   const [creditBusy, setCreditBusy] = useState(false);
   const [creditError, setCreditError] = useState('');
+
+  // ── Cotización ────────────────────────────────────────────────────
+  const [showQuoteModal, setShowQuoteModal] = useState(false);
+  const [quoteBusy, setQuoteBusy] = useState(false);
+  const [quoteError, setQuoteError] = useState('');
+
+  // ── Devolución / Nota de Crédito ──────────────────────────────────
+  const [showCreditNoteModal, setShowCreditNoteModal] = useState(false);
+  const [cnSaleRef, setCnSaleRef] = useState('');
+  const [cnReason, setCnReason] = useState('');
+  const [cnPin, setCnPin] = useState('');
+  const [cnItems, setCnItems] = useState<Array<{ description: string; quantity: number; unitPrice: number }>>([{ description: '', quantity: 1, unitPrice: 0 }]);
+  const [cnBusy, setCnBusy] = useState(false);
+  const [cnError, setCnError] = useState('');
+
+  // ── Nota de Débito ────────────────────────────────────────────────
+  const [showDebitNoteModal, setShowDebitNoteModal] = useState(false);
+  const [dnSaleRef, setDnSaleRef] = useState('');
+  const [dnReason, setDnReason] = useState('');
+  const [dnPin, setDnPin] = useState('');
+  const [dnItems, setDnItems] = useState<Array<{ description: string; quantity: number; unitPrice: number }>>([{ description: '', quantity: 1, unitPrice: 0 }]);
+  const [dnBusy, setDnBusy] = useState(false);
+  const [dnError, setDnError] = useState('');
 
   const { isOnline, pendingCount, syncing, syncNow } = useOfflineSync(tenantId);
 
@@ -902,6 +926,85 @@ export default function POSPage() {
     );
   }
 
+  // ── Quote handler ────────────────────────────────────────────────
+  const createQuote = async () => {
+    if (cart.length === 0) return;
+    setQuoteBusy(true); setQuoteError('');
+    try {
+      const items = cart.map((l) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice }));
+      const quote = await apiFetch<{ id: string; number: number; total: number; items: { description?: string; product?: { name: string }; quantity: number; unitPrice: number; total: number }[] }>(
+        '/quotes', tenantId,
+        { method: 'POST', body: JSON.stringify({ items }) },
+      );
+      setShowQuoteModal(false);
+      await printBusinessDocument(tenantId, 'COTIZACION', {
+        docLabel: 'Cotización',
+        number: `COT-${String(quote.number).padStart(4, '0')}`,
+        date: new Date().toLocaleDateString('es-DO'),
+        client: selectedCustomer ? { name: selectedCustomer.name, doc: selectedCustomer.docNumber } : undefined,
+        items: cart.map((l) => ({ name: l.name, price: l.unitPrice, qty: l.quantity, total: lineTotal(l) })),
+        subtotal,
+        itbis: itbisAmount,
+        total: grandTotal,
+      });
+    } catch (e) { setQuoteError(e instanceof Error ? e.message : 'Error al crear cotización'); }
+    finally { setQuoteBusy(false); }
+  };
+
+  // ── Credit note handler ───────────────────────────────────────────
+  const createCreditNote = async () => {
+    if (!cnReason.trim()) { setCnError('La razón es obligatoria'); return; }
+    if (!cnPin) { setCnError('Ingresa el PIN de gerencia'); return; }
+    const validItems = cnItems.filter((i) => i.description.trim() && i.quantity > 0);
+    if (!validItems.length) { setCnError('Agrega al menos un ítem'); return; }
+    setCnBusy(true); setCnError('');
+    try {
+      const note = await apiFetch<{ id: string; number: number; total: number; items: { description: string; quantity: number; unitPrice: number; total: number }[] }>(
+        '/credit-notes', tenantId,
+        { method: 'POST', body: JSON.stringify({ saleId: cnSaleRef || undefined, reason: cnReason, pin: cnPin, items: validItems }) },
+      );
+      setShowCreditNoteModal(false);
+      setCnSaleRef(''); setCnReason(''); setCnPin(''); setCnItems([{ description: '', quantity: 1, unitPrice: 0 }]);
+      await printBusinessDocument(tenantId, 'NOTA_CREDITO', {
+        docLabel: 'Nota de Crédito',
+        number: `NC-${String(note.number).padStart(4, '0')}`,
+        date: new Date().toLocaleDateString('es-DO'),
+        items: note.items.map((i) => ({ name: i.description, price: i.unitPrice, qty: i.quantity, total: i.total })),
+        subtotal: note.total,
+        itbis: 0,
+        total: note.total,
+      });
+    } catch (e) { setCnError(e instanceof Error ? e.message : 'Error'); }
+    finally { setCnBusy(false); }
+  };
+
+  // ── Debit note handler ────────────────────────────────────────────
+  const createDebitNote = async () => {
+    if (!dnReason.trim()) { setDnError('La razón es obligatoria'); return; }
+    if (!dnPin) { setDnError('Ingresa el PIN de gerencia'); return; }
+    const validItems = dnItems.filter((i) => i.description.trim() && i.quantity > 0);
+    if (!validItems.length) { setDnError('Agrega al menos un ítem'); return; }
+    setDnBusy(true); setDnError('');
+    try {
+      const note = await apiFetch<{ id: string; number: number; total: number; items: { description: string; quantity: number; unitPrice: number; total: number }[] }>(
+        '/debit-notes', tenantId,
+        { method: 'POST', body: JSON.stringify({ saleId: dnSaleRef || undefined, reason: dnReason, pin: dnPin, items: validItems }) },
+      );
+      setShowDebitNoteModal(false);
+      setDnSaleRef(''); setDnReason(''); setDnPin(''); setDnItems([{ description: '', quantity: 1, unitPrice: 0 }]);
+      await printBusinessDocument(tenantId, 'NOTA_CREDITO', {
+        docLabel: 'Nota de Débito',
+        number: `ND-${String(note.number).padStart(4, '0')}`,
+        date: new Date().toLocaleDateString('es-DO'),
+        items: note.items.map((i) => ({ name: i.description, price: i.unitPrice, qty: i.quantity, total: i.total })),
+        subtotal: note.total,
+        itbis: 0,
+        total: note.total,
+      });
+    } catch (e) { setDnError(e instanceof Error ? e.message : 'Error'); }
+    finally { setDnBusy(false); }
+  };
+
   // ── Shared product panel content — render function (not a component) to avoid React remount ──
   const renderProductPanel = (onClose?: () => void) => (
     <>
@@ -1413,6 +1516,28 @@ export default function POSPage() {
                     </button>
                   )}
                 </div>
+                {/* Acciones secundarias: Cotizar · Devolución · Nota de Débito */}
+                <div className="mb-2 flex gap-1.5">
+                  <button
+                    onClick={() => { setQuoteError(''); setShowQuoteModal(true); }}
+                    disabled={cart.length === 0}
+                    className="flex-1 rounded-lg border border-zinc-200 bg-white py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-50 disabled:opacity-40"
+                  >
+                    📄 Cotizar
+                  </button>
+                  <button
+                    onClick={() => { setCnError(''); setShowCreditNoteModal(true); }}
+                    className="flex-1 rounded-lg border border-rose-200 bg-rose-50 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    ↩ Devolución
+                  </button>
+                  <button
+                    onClick={() => { setDnError(''); setShowDebitNoteModal(true); }}
+                    className="flex-1 rounded-lg border border-amber-200 bg-amber-50 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-100"
+                  >
+                    ↑ N. Débito
+                  </button>
+                </div>
                 <button
                   onClick={() => setShowCheckout(true)}
                   disabled={cart.length === 0}
@@ -1799,6 +1924,155 @@ export default function POSPage() {
               <button onClick={finalizeCreditSale} disabled={creditBusy || cart.length === 0}
                 className="flex-1 rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
                 {creditBusy ? 'Procesando…' : 'Crear crédito'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Cotización modal ─────────────────────────────────────────── */}
+      {showQuoteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl ring-1 ring-zinc-200">
+            <div className="border-b border-zinc-200 px-6 py-4">
+              <h3 className="text-base font-bold text-zinc-900">Generar Cotización</h3>
+              <p className="text-xs text-zinc-500">{cart.length} artículo(s) · RD$ {grandTotal.toFixed(2)}</p>
+            </div>
+            <div className="p-6">
+              {quoteError && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{quoteError}</div>}
+              <p className="text-sm text-zinc-600">Se creará una cotización con los artículos del carrito y se imprimirá usando la plantilla <strong>COTIZACION</strong> configurada en Admin.</p>
+              {selectedCustomer && (
+                <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+                  Cliente: <strong>{selectedCustomer.name}</strong>
+                </div>
+              )}
+            </div>
+            <div className="flex gap-3 border-t border-zinc-200 px-6 py-4">
+              <button onClick={() => setShowQuoteModal(false)} className="flex-1 rounded-xl border border-zinc-200 py-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50">Cancelar</button>
+              <button onClick={createQuote} disabled={quoteBusy || cart.length === 0} className="flex-1 rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
+                {quoteBusy ? 'Generando…' : '📄 Generar e Imprimir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Devolución / Nota de Crédito modal ───────────────────────── */}
+      {showCreditNoteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-2xl ring-1 ring-zinc-200">
+            <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+              <div>
+                <h3 className="text-base font-bold text-zinc-900">Nota de Crédito / Devolución</h3>
+                <p className="text-xs text-zinc-500">Requiere PIN de gerencia</p>
+              </div>
+              <button onClick={() => setShowCreditNoteModal(false)} className="text-zinc-400 hover:text-zinc-700">✕</button>
+            </div>
+            <div className="space-y-4 p-6">
+              {cnError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{cnError}</div>}
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-600">N° de venta original (opcional)</label>
+                <input value={cnSaleRef} onChange={(e) => setCnSaleRef(e.target.value)} placeholder="Ej. #001234"
+                  className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-rose-400" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-600">Razón *</label>
+                <input value={cnReason} onChange={(e) => setCnReason(e.target.value)} placeholder="Ej. Producto defectuoso"
+                  className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-rose-400" />
+              </div>
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <label className="text-xs font-semibold text-zinc-600">Artículos a devolver *</label>
+                  <button onClick={() => setCnItems([...cnItems, { description: '', quantity: 1, unitPrice: 0 }])} className="text-xs font-semibold text-indigo-600 hover:underline">+ Agregar</button>
+                </div>
+                {cnItems.map((item, i) => (
+                  <div key={i} className="mb-2 grid grid-cols-[1fr_60px_80px_24px] gap-1.5">
+                    <input value={item.description} onChange={(e) => setCnItems(cnItems.map((x, j) => j === i ? { description: e.target.value, quantity: x.quantity, unitPrice: x.unitPrice } : x))}
+                      placeholder="Descripción" className="rounded-lg border border-zinc-200 px-2 py-1.5 text-xs outline-none focus:border-rose-400" />
+                    <input type="number" min={1} value={item.quantity} onChange={(e) => setCnItems(cnItems.map((x, j) => j === i ? { description: x.description, quantity: parseInt(e.target.value) || 1, unitPrice: x.unitPrice } : x))}
+                      placeholder="Cant" className="rounded-lg border border-zinc-200 px-2 py-1.5 text-xs outline-none focus:border-rose-400 text-right" />
+                    <input type="number" min={0} step="0.01" value={item.unitPrice} onChange={(e) => setCnItems(cnItems.map((x, j) => j === i ? { description: x.description, quantity: x.quantity, unitPrice: parseFloat(e.target.value) || 0 } : x))}
+                      placeholder="Precio" className="rounded-lg border border-zinc-200 px-2 py-1.5 text-xs outline-none focus:border-rose-400 text-right" />
+                    {cnItems.length > 1 && (
+                      <button onClick={() => setCnItems(cnItems.filter((_, j) => j !== i))} className="text-zinc-400 hover:text-rose-500 text-sm">✕</button>
+                    )}
+                  </div>
+                ))}
+                <div className="mt-1 text-right text-xs font-bold text-rose-700">
+                  Total: RD$ {cnItems.reduce((s, i) => s + i.quantity * i.unitPrice, 0).toFixed(2)}
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-600">PIN de gerencia *</label>
+                <input type="password" value={cnPin} onChange={(e) => setCnPin(e.target.value)} placeholder="••••"
+                  className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-rose-400" />
+              </div>
+            </div>
+            <div className="flex gap-3 border-t border-zinc-200 px-6 py-4">
+              <button onClick={() => setShowCreditNoteModal(false)} className="flex-1 rounded-xl border border-zinc-200 py-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50">Cancelar</button>
+              <button onClick={createCreditNote} disabled={cnBusy} className="flex-1 rounded-xl bg-rose-600 py-3 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-50">
+                {cnBusy ? 'Procesando…' : '↩ Emitir N. Crédito'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Nota de Débito modal ──────────────────────────────────────── */}
+      {showDebitNoteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-2xl ring-1 ring-zinc-200">
+            <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+              <div>
+                <h3 className="text-base font-bold text-zinc-900">Nota de Débito</h3>
+                <p className="text-xs text-zinc-500">Requiere PIN de gerencia</p>
+              </div>
+              <button onClick={() => setShowDebitNoteModal(false)} className="text-zinc-400 hover:text-zinc-700">✕</button>
+            </div>
+            <div className="space-y-4 p-6">
+              {dnError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{dnError}</div>}
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-600">N° de venta relacionada (opcional)</label>
+                <input value={dnSaleRef} onChange={(e) => setDnSaleRef(e.target.value)} placeholder="Ej. #001234"
+                  className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-amber-400" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-600">Razón *</label>
+                <input value={dnReason} onChange={(e) => setDnReason(e.target.value)} placeholder="Ej. Cargo adicional por servicio"
+                  className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-amber-400" />
+              </div>
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <label className="text-xs font-semibold text-zinc-600">Cargos adicionales *</label>
+                  <button onClick={() => setDnItems([...dnItems, { description: '', quantity: 1, unitPrice: 0 }])} className="text-xs font-semibold text-indigo-600 hover:underline">+ Agregar</button>
+                </div>
+                {dnItems.map((item, i) => (
+                  <div key={i} className="mb-2 grid grid-cols-[1fr_60px_80px_24px] gap-1.5">
+                    <input value={item.description} onChange={(e) => setDnItems(dnItems.map((x, j) => j === i ? { description: e.target.value, quantity: x.quantity, unitPrice: x.unitPrice } : x))}
+                      placeholder="Descripción" className="rounded-lg border border-zinc-200 px-2 py-1.5 text-xs outline-none focus:border-amber-400" />
+                    <input type="number" min={1} value={item.quantity} onChange={(e) => setDnItems(dnItems.map((x, j) => j === i ? { description: x.description, quantity: parseInt(e.target.value) || 1, unitPrice: x.unitPrice } : x))}
+                      placeholder="Cant" className="rounded-lg border border-zinc-200 px-2 py-1.5 text-xs outline-none focus:border-amber-400 text-right" />
+                    <input type="number" min={0} step="0.01" value={item.unitPrice} onChange={(e) => setDnItems(dnItems.map((x, j) => j === i ? { description: x.description, quantity: x.quantity, unitPrice: parseFloat(e.target.value) || 0 } : x))}
+                      placeholder="Precio" className="rounded-lg border border-zinc-200 px-2 py-1.5 text-xs outline-none focus:border-amber-400 text-right" />
+                    {dnItems.length > 1 && (
+                      <button onClick={() => setDnItems(dnItems.filter((_, j) => j !== i))} className="text-zinc-400 hover:text-rose-500 text-sm">✕</button>
+                    )}
+                  </div>
+                ))}
+                <div className="mt-1 text-right text-xs font-bold text-amber-700">
+                  Total: RD$ {dnItems.reduce((s, i) => s + i.quantity * i.unitPrice, 0).toFixed(2)}
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-600">PIN de gerencia *</label>
+                <input type="password" value={dnPin} onChange={(e) => setDnPin(e.target.value)} placeholder="••••"
+                  className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-amber-400" />
+              </div>
+            </div>
+            <div className="flex gap-3 border-t border-zinc-200 px-6 py-4">
+              <button onClick={() => setShowDebitNoteModal(false)} className="flex-1 rounded-xl border border-zinc-200 py-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50">Cancelar</button>
+              <button onClick={createDebitNote} disabled={dnBusy} className="flex-1 rounded-xl bg-amber-600 py-3 text-sm font-bold text-white hover:bg-amber-700 disabled:opacity-50">
+                {dnBusy ? 'Procesando…' : '↑ Emitir N. Débito'}
               </button>
             </div>
           </div>

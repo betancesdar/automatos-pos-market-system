@@ -403,6 +403,10 @@ export class SuperadminService {
 
     // Step 2: delete remaining catalog/config in dependency-safe order
     await this.prisma.$transaction(async (tx) => {
+      await tx.creditNoteItem.deleteMany({ where: { creditNote: { tenantId } } });
+      await tx.creditNote.deleteMany({ where: { tenantId } });
+      await tx.debitNoteItem.deleteMany({ where: { debitNote: { tenantId } } });
+      await tx.debitNote.deleteMany({ where: { tenantId } });
       await tx.warehouseStock.deleteMany({ where: { tenantId } });
       await tx.warehouse.deleteMany({ where: { tenantId } });
       await tx.stockMovement.deleteMany({ where: { tenantId } });
