@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { AnimatePresence } from 'framer-motion';
 import { AdminShell } from '../../../components/admin/AdminShell';
 import { useAuth } from '../../../lib/auth-context';
@@ -76,7 +77,8 @@ export default function AccountingPage() {
   const isAdmin = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
 
   const now = new Date();
-  const [group, setGroup] = useState<Group>('resumen');
+  const searchParams = useSearchParams();
+  const [group, setGroup] = useState<Group>((searchParams.get('tab') as Group) ?? 'resumen');
   const [opSub, setOpSub] = useState<OpSub>('compras');
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);

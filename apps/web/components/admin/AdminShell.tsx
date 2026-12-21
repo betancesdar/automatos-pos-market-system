@@ -33,7 +33,7 @@ const NAV: NavItem[] = [
   {
     label: 'Compras', icon: '🛒', children: [
       { href: '/admin/purchasing', label: 'Facturas de proveedores' },
-      { label: 'Pagos / gastos', soon: true },
+      { href: '/admin/accounting?tab=gastos', label: 'Pagos y gastos' },
       { label: 'Gastos menores', soon: true },
       { label: 'Pagos recurrentes', soon: true },
       { label: 'Notas de crédito', soon: true },
@@ -81,7 +81,7 @@ export function AdminShell({
   const [collapsed, setCollapsed] = useState(false);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
 
-  const isActive = (href?: string) => !!href && (href === '/admin' ? pathname === '/admin' : pathname.startsWith(href));
+  const isActive = (href?: string) => !!href && (href === '/admin' ? pathname === '/admin' : pathname.startsWith((href.split('?')[0]) as string));
   const groupActive = (item: NavItem) => item.children?.some((c) => isActive(c.href)) ?? false;
 
   useEffect(() => {
