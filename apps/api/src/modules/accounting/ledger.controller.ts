@@ -38,6 +38,12 @@ export class LedgerController {
   }
 
   @RequirePermissions('accounting.manage')
+  @Post('accounts/import-standard')
+  importStandardCoa(@TenantId() tenantId: string) {
+    return this.ledger.importStandardCoa(tenantId);
+  }
+
+  @RequirePermissions('accounting.manage')
   @Post('accounts')
   createAccount(@TenantId() tenantId: string, @Body() body: { code: string; name: string; type: AccountType; parentId?: string | null }) {
     return this.ledger.createAccount(tenantId, body);

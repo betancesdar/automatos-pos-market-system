@@ -104,13 +104,16 @@ export default function AccountingPage() {
   // ── Catálogo de cuentas ──
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [expandedCodes, setExpandedCodes] = useState<Set<string>>(new Set(['1', '2', '3', '4', '5']));
-  const [selectedAccount, setSelectedAccount] = useState<Account | null>(null);
+  const [detailAccount, setDetailAccount] = useState<Account | null>(null); // right-panel detail
   const [showAccountForm, setShowAccountForm] = useState(false);
+  const [accountFormMode, setAccountFormMode] = useState<'create' | 'edit' | 'subcuenta'>('create');
+  const [selectedAccount, setSelectedAccount] = useState<Account | null>(null); // account being edited
   const [showInitialBalances, setShowInitialBalances] = useState(false);
   const [initialBalances, setInitialBalances] = useState<InitialBalance[]>([]);
-  const [accountForm, setAccountForm] = useState({ code: '', name: '', type: 'ASSET', nature: 'DEBIT', isMovement: false, description: '', accountUse: '', parentId: '' });
+  const [accountForm, setAccountForm] = useState({ code: '', name: '', type: 'ASSET', nature: 'DEBIT', isMovement: true, description: '', accountUse: '', parentId: '' });
   const [ibForm, setIbForm] = useState({ accountId: '', amount: '', asOf: new Date().toISOString().slice(0, 10) });
   const [savingAccount, setSavingAccount] = useState(false);
+  const [importingCoa, setImportingCoa] = useState(false);
 
   const flash = (msg: string) => { setNotice(msg); setTimeout(() => setNotice(''), 4000); };
   const fail = (err: unknown, fallback: string) => setError(err instanceof Error ? err.message : fallback);
@@ -259,21 +262,32 @@ export default function AccountingPage() {
   const saveAccount = async () => {
     setSavingAccount(true); setError('');
     try {
-      if (selectedAccount) {
+      if (accountFormMode === 'edit' && selectedAccount) {
         await apiFetch(`/accounting/accounts/${selectedAccount.id}`, tenantId, {
           method: 'PATCH',
           body: JSON.stringify({ name: accountForm.name, description: accountForm.description || null, accountUse: accountForm.accountUse || null, nature: accountForm.nature, isMovement: accountForm.isMovement }),
         });
         flash('Cuenta actualizada');
+        setDetailAccount((d) => d?.id === selectedAccount.id ? { ...d, name: accountForm.name, description: accountForm.description || null, accountUse: accountForm.accountUse || null, nature: accountForm.nature, isMovement: accountForm.isMovement } : d);
       } else {
         await apiFetch('/accounting/accounts', tenantId, {
           method: 'POST',
           body: JSON.stringify({ code: accountForm.code, name: accountForm.name, type: accountForm.type, nature: accountForm.nature, isMovement: accountForm.isMovement, description: accountForm.description || null, accountUse: accountForm.accountUse || null, parentId: accountForm.parentId || null }),
         });
-        flash('Cuenta creada');
+        flash(accountFormMode === 'subcuenta' ? 'Subcuenta creada' : 'Cuenta creada');
       }
       setShowAccountForm(false); setSelectedAccount(null); loadAccounts();
     } catch (err) { fail(err, 'Error guardando cuenta'); } finally { setSavingAccount(false); }
+  };
+
+  const importStandardCoa = async () => {
+    if (!confirm('Esto agrega el plan de cuentas estándar RD (PCGA/NIIF) a tu catálogo. Las cuentas existentes NO se tocan. ¿Continuar?')) return;
+    setImportingCoa(true); setError('');
+    try {
+      const r = await apiFetch<{ created: number; skipped: number }>('/accounting/accounts/import-standard', tenantId, { method: 'POST' });
+      flash(`Plan importado: ${r.created} cuentas nuevas, ${r.skipped} ya existían`);
+      loadAccounts();
+    } catch (err) { fail(err, 'Error importando catálogo'); } finally { setImportingCoa(false); }
   };
 
   const saveInitialBalance = async () => {
@@ -424,63 +438,132 @@ export default function AccountingPage() {
 
             {/* ─── CATÁLOGO DE CUENTAS ─── */}
             {group === 'catalogo' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
+              <div className="space-y-3">
+                {/* Top bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-base font-semibold text-slate-800">Catálogo de cuentas</h2>
                     <p className="text-sm text-slate-500">Configura y personaliza las cuentas contables del plan de cuentas</p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button variant="ghost" size="sm" onClick={() => { setShowInitialBalances(true); loadInitialBalances(); }}>Saldos iniciales</Button>
-                    {isAdmin && <Button size="sm" onClick={() => { setSelectedAccount(null); setAccountForm({ code: '', name: '', type: 'ASSET', nature: 'DEBIT', isMovement: false, description: '', accountUse: '', parentId: '' }); setShowAccountForm(true); }}>+ Nueva cuenta</Button>}
+                    {isAdmin && <Button variant="ghost" size="sm" onClick={importStandardCoa} disabled={importingCoa}>{importingCoa ? 'Importando…' : 'Importar catálogo estándar'}</Button>}
+                    {isAdmin && <Button size="sm" onClick={() => { setSelectedAccount(null); setAccountFormMode('create'); setAccountForm({ code: '', name: '', type: 'ASSET', nature: 'DEBIT', isMovement: true, description: '', accountUse: '', parentId: '' }); setShowAccountForm(true); }}>+ Nueva cuenta</Button>}
                   </div>
                 </div>
 
-                <SoftCard className="overflow-hidden p-0">
-                  {/* Table header */}
-                  <div className="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_0.8fr_32px] gap-0 border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-slate-500">
-                    <span>Nombre de la cuenta</span>
-                    <span>Uso de cuenta</span>
-                    <span>Descripción</span>
-                    <span>Tipo de cuenta</span>
-                    <span>Naturaleza</span>
-                    <span />
+                {/* Split layout: tree left, detail right */}
+                <div className={`flex gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all`}>
+                  {/* Tree panel */}
+                  <div className={`min-w-0 flex-1 overflow-auto transition-all ${detailAccount ? 'border-r border-slate-100' : ''}`}>
+                    {/* Table header */}
+                    <div className="grid grid-cols-[minmax(180px,2fr)_1fr_0.8fr_0.8fr] gap-0 border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-slate-400 sticky top-0 z-10">
+                      <span>Nombre de la cuenta</span>
+                      <span>Uso de cuenta</span>
+                      <span>Tipo</span>
+                      <span>Naturaleza</span>
+                    </div>
+                    {accounts.length === 0 ? (
+                      <div className="px-5 py-10 text-center">
+                        <p className="text-sm font-medium text-slate-600">Sin cuentas aún</p>
+                        <p className="mt-1 text-xs text-slate-400">Haz clic en &quot;Importar catálogo estándar&quot; para cargar el plan de cuentas PCGA/NIIF</p>
+                      </div>
+                    ) : (
+                      <AccountTree
+                        nodes={buildTree(accounts) as (Account & { _children: Account[] })[]}
+                        depth={0}
+                        expanded={expandedCodes}
+                        selected={detailAccount?.id ?? null}
+                        onToggle={(code) => setExpandedCodes((s) => { const n = new Set(s); n.has(code) ? n.delete(code) : n.add(code); return n; })}
+                        onSelect={(a) => setDetailAccount((prev) => prev?.id === a.id ? null : a)}
+                      />
+                    )}
                   </div>
-                  {/* Tree rows */}
-                  {accounts.length === 0 ? (
-                    <EmptyState title="Sin cuentas" hint="El catálogo se cargará automáticamente al guardar una transacción" />
-                  ) : (
-                    <AccountTree
-                      nodes={buildTree(accounts) as (Account & { _children: Account[] })[]}
-                      depth={0}
-                      expanded={expandedCodes}
-                      onToggle={(code) => setExpandedCodes((s) => { const n = new Set(s); n.has(code) ? n.delete(code) : n.add(code); return n; })}
-                      onSelect={(a) => { setSelectedAccount(a); setAccountForm({ code: a.code, name: a.name, type: a.type, nature: a.nature, isMovement: a.isMovement, description: a.description ?? '', accountUse: a.accountUse ?? '', parentId: a.parentId ?? '' }); setShowAccountForm(true); }}
-                    />
+
+                  {/* Detail panel (right side — like Alegra) */}
+                  {detailAccount && (
+                    <div className="w-72 shrink-0 flex flex-col border-l border-slate-100">
+                      {/* Header */}
+                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 px-4 py-3">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{detailAccount.code}</p>
+                          <p className="mt-0.5 truncate text-sm font-semibold text-slate-800">{detailAccount.name}</p>
+                        </div>
+                        <button onClick={() => setDetailAccount(null)} className="shrink-0 mt-0.5 text-slate-300 hover:text-slate-600 text-lg leading-none">×</button>
+                      </div>
+                      {/* Fields */}
+                      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+                        <DetailField label="Nombre" value={detailAccount.name} />
+                        <DetailField label="Tipo de cuenta" value={detailAccount.isMovement ? 'Cuenta de movimiento' : 'Cuenta mayor'} />
+                        <DetailField label="Naturaleza" value={detailAccount.nature === 'DEBIT' ? 'Débito' : 'Crédito'} />
+                        <DetailField label="Uso de la cuenta" value={detailAccount.accountUse ?? '—'} />
+                        <DetailField label="Descripción" value={detailAccount.description ?? '—'} />
+                        {detailAccount.initialBalance && (
+                          <DetailField label="Saldo inicial" value={money(parseFloat(detailAccount.initialBalance.amount))} />
+                        )}
+                      </div>
+                      {/* Actions */}
+                      <div className="border-t border-slate-100 px-4 py-3 flex gap-2">
+                        {isAdmin && (
+                          <>
+                            <button
+                              onClick={() => {
+                                setAccountFormMode('subcuenta');
+                                setSelectedAccount(null);
+                                setAccountForm({ code: '', name: '', type: detailAccount.type, nature: detailAccount.nature, isMovement: true, description: '', accountUse: detailAccount.accountUse ?? '', parentId: detailAccount.id });
+                                setShowAccountForm(true);
+                              }}
+                              className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+                            >
+                              + Subcuenta
+                            </button>
+                            <button
+                              onClick={() => {
+                                setAccountFormMode('edit');
+                                setSelectedAccount(detailAccount);
+                                setAccountForm({ code: detailAccount.code, name: detailAccount.name, type: detailAccount.type, nature: detailAccount.nature, isMovement: detailAccount.isMovement, description: detailAccount.description ?? '', accountUse: detailAccount.accountUse ?? '', parentId: detailAccount.parentId ?? '' });
+                                setShowAccountForm(true);
+                              }}
+                              className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+                            >
+                              ✏ Editar
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
                   )}
-                </SoftCard>
+                </div>
 
                 {/* Drawer: cuenta form */}
-                <Drawer open={showAccountForm} onClose={() => { setShowAccountForm(false); setSelectedAccount(null); }} title={selectedAccount ? 'Editar cuenta' : 'Nueva cuenta'}>
+                <Drawer
+                  open={showAccountForm}
+                  onClose={() => { setShowAccountForm(false); setSelectedAccount(null); }}
+                  title={accountFormMode === 'edit' ? 'Editar cuenta' : accountFormMode === 'subcuenta' ? `Nueva subcuenta de "${detailAccount?.name}"` : 'Nueva cuenta'}
+                >
                   <div className="space-y-4">
-                    {!selectedAccount && (
+                    {accountFormMode !== 'edit' && (
                       <>
-                        <Field label="Código"><input className={inputClass} value={accountForm.code} onChange={(e) => setAccountForm((f) => ({ ...f, code: e.target.value }))} placeholder="ej. 1101" /></Field>
-                        <Field label="Tipo de cuenta">
-                          <select className={inputClass} value={accountForm.type} onChange={(e) => setAccountForm((f) => ({ ...f, type: e.target.value }))}>
-                            <option value="ASSET">Activo</option>
-                            <option value="LIABILITY">Pasivo</option>
-                            <option value="EQUITY">Patrimonio</option>
-                            <option value="INCOME">Ingreso</option>
-                            <option value="EXPENSE">Gasto / Costo</option>
-                          </select>
-                        </Field>
-                        <Field label="Cuenta padre (opcional)">
-                          <select className={inputClass} value={accountForm.parentId} onChange={(e) => setAccountForm((f) => ({ ...f, parentId: e.target.value }))}>
-                            <option value="">— Sin padre (cuenta raíz) —</option>
-                            {accounts.filter((a) => !a.isMovement).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
-                          </select>
-                        </Field>
+                        <Field label="Código"><input className={inputClass} value={accountForm.code} onChange={(e) => setAccountForm((f) => ({ ...f, code: e.target.value }))} placeholder="ej. 11211" /></Field>
+                        {accountFormMode === 'create' && (
+                          <>
+                            <Field label="Tipo de cuenta">
+                              <select className={inputClass} value={accountForm.type} onChange={(e) => setAccountForm((f) => ({ ...f, type: e.target.value }))}>
+                                <option value="ASSET">Activo</option>
+                                <option value="LIABILITY">Pasivo</option>
+                                <option value="EQUITY">Patrimonio</option>
+                                <option value="INCOME">Ingreso</option>
+                                <option value="EXPENSE">Gasto / Costo</option>
+                              </select>
+                            </Field>
+                            <Field label="Cuenta padre (opcional)">
+                              <select className={inputClass} value={accountForm.parentId} onChange={(e) => setAccountForm((f) => ({ ...f, parentId: e.target.value }))}>
+                                <option value="">— Sin padre (cuenta raíz) —</option>
+                                {accounts.filter((a) => !a.isMovement).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                              </select>
+                            </Field>
+                          </>
+                        )}
                       </>
                     )}
                     <Field label="Nombre"><input className={inputClass} value={accountForm.name} onChange={(e) => setAccountForm((f) => ({ ...f, name: e.target.value }))} /></Field>
@@ -490,12 +573,14 @@ export default function AccountingPage() {
                         <option value="CREDIT">Crédito</option>
                       </select>
                     </Field>
-                    <Field label="Nivel">
-                      <select className={inputClass} value={accountForm.isMovement ? 'movement' : 'major'} onChange={(e) => setAccountForm((f) => ({ ...f, isMovement: e.target.value === 'movement' }))}>
-                        <option value="major">Cuenta mayor (agrupa)</option>
-                        <option value="movement">Cuenta de movimiento (recibe asientos)</option>
-                      </select>
-                    </Field>
+                    {accountFormMode !== 'edit' && (
+                      <Field label="Nivel">
+                        <select className={inputClass} value={accountForm.isMovement ? 'movement' : 'major'} onChange={(e) => setAccountForm((f) => ({ ...f, isMovement: e.target.value === 'movement' }))}>
+                          <option value="movement">Cuenta de movimiento (recibe asientos)</option>
+                          <option value="major">Cuenta mayor (solo agrupa)</option>
+                        </select>
+                      </Field>
+                    )}
                     <Field label="Uso de cuenta (opcional)"><input className={inputClass} value={accountForm.accountUse} onChange={(e) => setAccountForm((f) => ({ ...f, accountUse: e.target.value }))} placeholder="ej. Bancos tipo efectivo" /></Field>
                     <Field label="Descripción (opcional)"><textarea className={inputClass} rows={2} value={accountForm.description} onChange={(e) => setAccountForm((f) => ({ ...f, description: e.target.value }))} /></Field>
                     <div className="flex gap-2 pt-2">
@@ -508,7 +593,7 @@ export default function AccountingPage() {
                 {/* Drawer: saldos iniciales */}
                 <Drawer open={showInitialBalances} onClose={() => setShowInitialBalances(false)} title="Saldos iniciales">
                   <div className="space-y-5">
-                    <p className="text-sm text-slate-500">Los saldos de apertura definen el balance de las cuentas antes de que comiences a registrar transacciones en Automatos.</p>
+                    <p className="text-sm text-slate-500">Los saldos de apertura definen el balance de las cuentas antes de comenzar a registrar en Automatos.</p>
                     <div className="rounded-xl border border-slate-200 p-4 space-y-3">
                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Registrar o actualizar saldo</p>
                       <Field label="Cuenta">
@@ -528,7 +613,7 @@ export default function AccountingPage() {
                           <div key={b.accountId} className="flex items-center justify-between rounded-xl border border-slate-100 bg-white px-4 py-2.5">
                             <div>
                               <p className="text-sm font-medium text-slate-800">{b.account.code} · {b.account.name}</p>
-                              <p className="text-xs text-slate-500">{b.account.type} · {b.account.nature === 'DEBIT' ? 'Débito' : 'Crédito'} · {new Date(b.asOf).toLocaleDateString('es-DO')}</p>
+                              <p className="text-xs text-slate-500">{b.account.nature === 'DEBIT' ? 'Débito' : 'Crédito'} · {new Date(b.asOf).toLocaleDateString('es-DO')}</p>
                             </div>
                             <div className="flex items-center gap-3">
                               <span className="font-semibold tabular-nums text-slate-800">{money(parseFloat(b.amount))}</span>
@@ -956,86 +1041,90 @@ function EcfSection({
 }
 
 // ── Catálogo de cuentas: árbol jerárquico ──
-const TYPE_LABEL: Record<string, string> = {
-  ASSET: 'Activo', LIABILITY: 'Pasivo', EQUITY: 'Patrimonio', INCOME: 'Ingreso', EXPENSE: 'Gasto',
-};
-const TYPE_COLOR: Record<string, string> = {
-  ASSET: 'bg-sky-50 text-sky-700', LIABILITY: 'bg-orange-50 text-orange-700',
-  EQUITY: 'bg-violet-50 text-violet-700', INCOME: 'bg-emerald-50 text-emerald-700',
-  EXPENSE: 'bg-rose-50 text-rose-700',
-};
+
+function DetailField({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{label}</p>
+      <p className="mt-0.5 text-sm text-slate-700">{value}</p>
+    </div>
+  );
+}
 
 function AccountRow({
-  account, depth, expanded, onToggle, onSelect,
+  account, depth, expanded, selected, onToggle, onSelect,
 }: {
   account: Account & { _children?: Account[] };
   depth: number;
   expanded: Set<string>;
+  selected: string | null;
   onToggle: (code: string) => void;
   onSelect: (a: Account) => void;
 }) {
-  const hasChildren = (account as Account & { _children?: Account[] })._children?.length ?? 0 > 0;
+  const children = (account as Account & { _children?: Account[] })._children ?? [];
+  const hasChildren = children.length > 0;
   const isOpen = expanded.has(account.code);
+  const isSelected = selected === account.id;
+
+  const fontWeight = depth === 0 ? 'font-semibold' : depth === 1 ? 'font-medium' : 'font-normal';
+  const textColor = depth === 0 ? 'text-slate-900' : 'text-slate-700';
 
   return (
     <>
-      <div
-        className="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_0.8fr_32px] gap-0 border-b border-slate-50 px-4 py-2 text-sm transition-colors hover:bg-slate-50/60"
-        style={{ paddingLeft: `${16 + depth * 20}px` }}
+      <button
+        onClick={() => onSelect(account)}
+        className={`w-full grid grid-cols-[minmax(180px,2fr)_1fr_0.8fr_0.8fr] gap-0 border-b border-slate-50 py-2 text-left text-sm transition-colors ${isSelected ? 'bg-indigo-50' : 'hover:bg-slate-50/70'}`}
+        style={{ paddingLeft: `${16 + depth * 20}px`, paddingRight: '16px' }}
       >
         {/* Name + expand toggle */}
         <div className="flex min-w-0 items-center gap-1.5">
           {hasChildren ? (
-            <button onClick={() => onToggle(account.code)} className="shrink-0 text-slate-400 hover:text-slate-600 transition-transform" style={{ transform: isOpen ? 'rotate(90deg)' : 'none' }}>
-              ▶
-            </button>
+            <span
+              onClick={(e) => { e.stopPropagation(); onToggle(account.code); }}
+              className={`shrink-0 inline-flex h-4 w-4 items-center justify-center text-[9px] text-slate-400 hover:text-slate-600 transition-transform ${isOpen ? 'rotate-90' : ''}`}
+            >▶</span>
           ) : (
             <span className="w-4 shrink-0" />
           )}
-          <span className={`truncate font-${depth === 0 ? 'semibold' : depth === 1 ? 'medium' : 'normal'} text-slate-${depth === 0 ? '900' : '700'}`}>
-            {account.name}
-          </span>
-          {!account.active && <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] text-slate-400">inactiva</span>}
+          <span className={`truncate ${fontWeight} ${textColor}`}>{account.name}</span>
+          {!account.active && <span className="ml-1 shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-400">inactiva</span>}
         </div>
         {/* Uso de cuenta */}
-        <div className="flex items-center truncate text-slate-500 text-xs">{account.accountUse ?? '—'}</div>
-        {/* Descripción */}
-        <div className="flex items-center truncate text-slate-400 text-xs">{account.description ?? '—'}</div>
+        <div className="flex items-center truncate text-slate-500 text-xs pr-2">{account.accountUse ?? '—'}</div>
         {/* Tipo */}
         <div className="flex items-center">
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${TYPE_COLOR[account.type] ?? 'bg-slate-100 text-slate-600'}`}>
-            {account.isMovement ? 'C. movimiento' : 'C. mayor'}
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${account.isMovement ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-500'}`}>
+            {account.isMovement ? 'Movimiento' : 'Mayor'}
           </span>
         </div>
         {/* Naturaleza */}
         <div className="flex items-center">
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${account.nature === 'DEBIT' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700'}`}>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${account.nature === 'DEBIT' ? 'bg-sky-50 text-sky-600' : 'bg-amber-50 text-amber-600'}`}>
             {account.nature === 'DEBIT' ? 'Débito' : 'Crédito'}
           </span>
         </div>
-        {/* Edit */}
-        <button onClick={() => onSelect(account)} className="flex items-center justify-center text-slate-300 hover:text-slate-600 transition-colors">✏</button>
-      </div>
-      {isOpen && (account as Account & { _children?: Account[] })._children?.map((child) => (
-        <AccountRow key={child.id} account={child as Account & { _children?: Account[] }} depth={depth + 1} expanded={expanded} onToggle={onToggle} onSelect={onSelect} />
+      </button>
+      {isOpen && children.map((child) => (
+        <AccountRow key={child.id} account={child as Account & { _children?: Account[] }} depth={depth + 1} expanded={expanded} selected={selected} onToggle={onToggle} onSelect={onSelect} />
       ))}
     </>
   );
 }
 
 function AccountTree({
-  nodes, depth, expanded, onToggle, onSelect,
+  nodes, depth, expanded, selected, onToggle, onSelect,
 }: {
   nodes: (Account & { _children: Account[] })[];
   depth: number;
   expanded: Set<string>;
+  selected: string | null;
   onToggle: (code: string) => void;
   onSelect: (a: Account) => void;
 }) {
   return (
     <>
       {nodes.map((n) => (
-        <AccountRow key={n.id} account={n} depth={depth} expanded={expanded} onToggle={onToggle} onSelect={onSelect} />
+        <AccountRow key={n.id} account={n} depth={depth} expanded={expanded} selected={selected} onToggle={onToggle} onSelect={onSelect} />
       ))}
     </>
   );

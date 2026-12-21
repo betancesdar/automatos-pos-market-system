@@ -163,6 +163,41 @@ export class LedgerService {
     });
   }
 
+  /** Importa el plan de cuentas estándar sin borrar cuentas existentes.
+   *  Agrega solo las cuentas cuyo código no exista aún en el tenant. */
+  async importStandardCoa(tenantId: string) {
+    const existing = await this.prisma.account.findMany({ where: { tenantId }, select: { id: true, code: true } });
+    const existingCodes = new Map(existing.map((e) => [e.code, e.id]));
+
+    // First pass: build idByCode using existing + new
+    const idByCode = new Map<string, string>(existingCodes);
+    let created = 0;
+
+    for (const a of DEFAULT_COA) {
+      if (existingCodes.has(a.code)) continue; // already exists
+      const parentId = a.parentCode ? (idByCode.get(a.parentCode) ?? null) : null;
+      const acc = await this.prisma.account.create({
+        data: {
+          tenantId, code: a.code, name: a.name, type: a.type,
+          nature: a.nature ?? 'DEBIT',
+          isMovement: a.isMovement ?? false,
+          description: a.description ?? null,
+          accountUse: a.accountUse ?? null,
+          parentId,
+        },
+      });
+      idByCode.set(a.code, acc.id);
+      if (a.role) {
+        const existing = await this.prisma.accountMapping.findFirst({ where: { tenantId, role: a.role } });
+        if (!existing) {
+          await this.prisma.accountMapping.create({ data: { tenantId, role: a.role, accountId: acc.id } });
+        }
+      }
+      created++;
+    }
+    return { created, skipped: DEFAULT_COA.length - created };
+  }
+
   async createAccount(tenantId: string, dto: {
     code: string; name: string; type: AccountType;
     nature?: string; isMovement?: boolean; description?: string; accountUse?: string;
