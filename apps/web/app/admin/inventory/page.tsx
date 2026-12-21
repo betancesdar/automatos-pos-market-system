@@ -5,7 +5,7 @@ import { useAuth } from '../../../lib/auth-context';
 import { apiFetch, apiDownload, LicenseBlockedError } from '../../../lib/api';
 import { formatCurrency } from '../../../lib/format';
 import { AdminShell, Card } from '../../../components/admin/AdminShell';
-import { Pill, DataTable, type Column } from '../../../components/ui';
+import { Pill, DataTable, type Column, Drawer, Field, inputClass } from '../../../components/ui';
 import { ImportInventoryModal } from '../../../components/admin/ImportInventoryModal';
 import type { Category } from '../../../lib/pos-types';
 
@@ -38,7 +38,11 @@ interface Product {
 
 interface Zone { id: string; name: string; description?: string | null; isActive: boolean; _count?: { products: number } }
 
-type InvTab = 'products' | 'categories' | 'zones';
+interface Warehouse { id: string; name: string; description?: string | null; address?: string | null; isDefault: boolean; isActive: boolean; _count?: { stocks: number } }
+
+interface WarehouseStock { id: string; warehouseId: string; productId: string; quantity: number; product: { id: string; name: string; sku?: string | null; barcode?: string | null; brand?: string | null } }
+
+type InvTab = 'products' | 'categories' | 'zones' | 'warehouses';
 
 interface ProductForm {
   id: string;
@@ -115,11 +119,21 @@ export default function InventoryPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [search, setSearch] = useState('');
   const [zoneFilter, setZoneFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [zoneForm, setZoneForm] = useState<{ id: string; name: string; description: string } | null>(null);
   const [zoneError, setZoneError] = useState('');
+
+  // Warehouse state
+  const [warehouseForm, setWarehouseForm] = useState<{ id: string; name: string; description: string; address: string; isDefault: boolean } | null>(null);
+  const [warehouseError, setWarehouseError] = useState('');
+  const [warehouseStockView, setWarehouseStockView] = useState<Warehouse | null>(null);
+  const [warehouseStocks, setWarehouseStocks] = useState<WarehouseStock[]>([]);
+  const [stockLoading, setStockLoading] = useState(false);
+  const [transferForm, setTransferForm] = useState<{ fromWarehouseId: string; toWarehouseId: string; productId: string; quantity: number } | null>(null);
+  const [transferError, setTransferError] = useState('');
 
   // Product modal
   const [productForm, setProductForm] = useState<ProductForm | null>(null);
@@ -151,7 +165,7 @@ export default function InventoryPage() {
       <td style="text-align:right">${formatCurrency(p.price)}</td>
       <td style="text-align:right">${p.stock}</td></tr>`).join('');
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Inventario</title>
-      <style>body{font-family:Arial,sans-serif;padding:24px;color:#111}h1{font-size:18px}
+      <style>body{font-family:Arial,sans-serif;padding:24px;color:#111}h1{font-size:18px}/* ignore-value overused-font Arial */
       table{width:100%;border-collapse:collapse;font-size:12px;margin-top:12px}
       th,td{border:1px solid #ccc;padding:6px 8px;text-align:left}th{background:#f1f5f9}</style></head>
       <body><h1>Inventario — ${new Date().toLocaleDateString('es-DO')}</h1>
@@ -164,14 +178,16 @@ export default function InventoryPage() {
     if (!tenantId) return;
     setLoading(true);
     try {
-      const [prods, cats, zns] = await Promise.all([
+      const [prods, cats, zns, whs] = await Promise.all([
         apiFetch<Product[]>('/catalog/products', tenantId),
         apiFetch<Category[]>('/categories', tenantId),
         apiFetch<Zone[]>('/zones', tenantId),
+        apiFetch<Warehouse[]>('/warehouses', tenantId),
       ]);
       setProducts(prods);
       setCategories(cats);
       setZones(zns);
+      setWarehouses(whs);
     } catch (err) {
       if (err instanceof LicenseBlockedError) setLicenseBlocked(err.message);
     } finally {
@@ -326,6 +342,47 @@ export default function InventoryPage() {
     }
   };
 
+  // ── Warehouse handlers ────────────────────────────────────────────
+  const saveWarehouse = async () => {
+    if (!warehouseForm) return;
+    if (!warehouseForm.name.trim()) { setWarehouseError('El nombre es obligatorio'); return; }
+    setWarehouseError('');
+    try {
+      const body = JSON.stringify({ name: warehouseForm.name, description: warehouseForm.description || undefined, address: warehouseForm.address || undefined, isDefault: warehouseForm.isDefault });
+      if (warehouseForm.id) await apiFetch(`/warehouses/${warehouseForm.id}`, tenantId, { method: 'PUT', body });
+      else await apiFetch('/warehouses', tenantId, { method: 'POST', body });
+      setWarehouseForm(null); load();
+    } catch (e) { setWarehouseError(e instanceof Error ? e.message : 'Error'); }
+  };
+
+  const deleteWarehouse = async (wh: Warehouse) => {
+    if (!confirm(`¿Eliminar el almacén "${wh.name}"?`)) return;
+    try { await apiFetch(`/warehouses/${wh.id}`, tenantId, { method: 'DELETE' }); load(); }
+    catch (e) { alert(e instanceof Error ? e.message : 'Error'); }
+  };
+
+  const openWarehouseStock = async (wh: Warehouse) => {
+    setWarehouseStockView(wh);
+    setStockLoading(true);
+    try {
+      const stocks = await apiFetch<WarehouseStock[]>(`/warehouses/${wh.id}/stock`, tenantId);
+      setWarehouseStocks(stocks);
+    } catch (e) { alert(e instanceof Error ? e.message : 'Error'); }
+    finally { setStockLoading(false); }
+  };
+
+  const saveTransfer = async () => {
+    if (!transferForm) return;
+    if (!transferForm.productId || !transferForm.fromWarehouseId || !transferForm.toWarehouseId) { setTransferError('Todos los campos son obligatorios'); return; }
+    if (transferForm.quantity <= 0) { setTransferError('La cantidad debe ser mayor a 0'); return; }
+    setTransferError('');
+    try {
+      await apiFetch('/warehouses/transfer', tenantId, { method: 'POST', body: JSON.stringify(transferForm) });
+      setTransferForm(null);
+      if (warehouseStockView) await openWarehouseStock(warehouseStockView);
+    } catch (e) { setTransferError(e instanceof Error ? e.message : 'Error'); }
+  };
+
   const productColumns: Column<Product>[] = [
     {
       key: 'name', header: 'Producto', sortable: true, value: (p) => p.name,
@@ -370,7 +427,7 @@ export default function InventoryPage() {
     >
       {/* Tab switch */}
       <div className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:w-fit">
-        {([['products', '📦 Productos'], ['categories', '🏷️ Categorías'], ['zones', '📍 Zonas']] as [InvTab, string][]).map(([id, label]) => (
+        {([['products', '📦 Productos'], ['categories', '🏷️ Categorías'], ['zones', '📍 Zonas'], ['warehouses', '🏭 Almacenes']] as [InvTab, string][]).map(([id, label]) => (
           <button
             key={id}
             onClick={() => setTab(id)}
@@ -517,6 +574,165 @@ export default function InventoryPage() {
           </div>
         </section>
       )}
+
+      {tab === 'warehouses' && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-slate-500">Crea almacenes físicos y controla el stock por ubicación.</p>
+            <button
+              onClick={() => { setWarehouseError(''); setWarehouseForm({ id: '', name: '', description: '', address: '', isDefault: false }); }}
+              className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500"
+            >
+              + Nuevo Almacén
+            </button>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {warehouses.map((wh) => (
+              <div key={wh.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-800">🏭 {wh.name}</span>
+                      {wh.isDefault && <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-600">Predeterminado</span>}
+                      {!wh.isActive && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">Inactivo</span>}
+                    </div>
+                    {wh.description && <p className="mt-0.5 text-xs text-slate-500">{wh.description}</p>}
+                    {wh.address && <p className="mt-0.5 text-xs text-slate-400">📍 {wh.address}</p>}
+                    <p className="mt-1.5 text-xs text-slate-400">{wh._count?.stocks ?? 0} producto(s)</p>
+                  </div>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    onClick={() => openWarehouseStock(wh)}
+                    className="flex-1 rounded-lg border border-indigo-200 bg-indigo-50 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >Ver Stock</button>
+                  <button
+                    onClick={() => { setWarehouseError(''); setWarehouseForm({ id: wh.id, name: wh.name, description: wh.description ?? '', address: wh.address ?? '', isDefault: wh.isDefault }); }}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                  >Editar</button>
+                  {!wh.isDefault && (
+                    <button onClick={() => deleteWarehouse(wh)} className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50">Eliminar</button>
+                  )}
+                </div>
+              </div>
+            ))}
+            {warehouses.length === 0 && (
+              <p className="col-span-full py-12 text-center text-slate-400">{loading ? 'Cargando…' : 'No hay almacenes. Crea el primero.'}</p>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Warehouse form drawer */}
+      <Drawer
+        open={!!warehouseForm}
+        onClose={() => setWarehouseForm(null)}
+        title={warehouseForm?.id ? 'Editar Almacén' : 'Nuevo Almacén'}
+        footer={
+          <div className="flex gap-3">
+            <button onClick={() => setWarehouseForm(null)} className="flex-1 rounded-lg border border-slate-300 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancelar</button>
+            <button onClick={saveWarehouse} className="flex-1 rounded-lg bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500">Guardar</button>
+          </div>
+        }
+      >
+        {warehouseForm && (
+          <div className="space-y-4">
+            {warehouseError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{warehouseError}</div>}
+            <Field label="Nombre *">
+              <input value={warehouseForm.name} onChange={(e) => setWarehouseForm({ ...warehouseForm, name: e.target.value })} autoFocus placeholder="ej. Bodega Principal" className={inputClass} />
+            </Field>
+            <Field label="Descripción">
+              <input value={warehouseForm.description} onChange={(e) => setWarehouseForm({ ...warehouseForm, description: e.target.value })} placeholder="Opcional" className={inputClass} />
+            </Field>
+            <Field label="Dirección">
+              <input value={warehouseForm.address} onChange={(e) => setWarehouseForm({ ...warehouseForm, address: e.target.value })} placeholder="Opcional" className={inputClass} />
+            </Field>
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+              <input type="checkbox" checked={warehouseForm.isDefault} onChange={(e) => setWarehouseForm({ ...warehouseForm, isDefault: e.target.checked })} className="h-4 w-4 rounded accent-indigo-600" />
+              Marcar como almacén predeterminado
+            </label>
+          </div>
+        )}
+      </Drawer>
+
+      {/* Warehouse stock view drawer */}
+      <Drawer
+        open={!!warehouseStockView}
+        onClose={() => setWarehouseStockView(null)}
+        title={warehouseStockView ? `Stock — ${warehouseStockView.name}` : ''}
+        width="max-w-2xl"
+        footer={
+          <div className="flex gap-3">
+            <button
+              onClick={() => {
+                if (!warehouseStockView) return;
+                setTransferError('');
+                setTransferForm({ fromWarehouseId: warehouseStockView.id, toWarehouseId: '', productId: '', quantity: 1 });
+              }}
+              className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >⇄ Transferir</button>
+            <button onClick={() => setWarehouseStockView(null)} className="flex-1 rounded-lg bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500">Cerrar</button>
+          </div>
+        }
+      >
+        {stockLoading ? (
+          <p className="py-8 text-center text-slate-400">Cargando stock…</p>
+        ) : warehouseStocks.length === 0 ? (
+          <p className="py-8 text-center text-slate-400">Este almacén no tiene productos con stock asignado.</p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {warehouseStocks.map((s) => (
+              <div key={s.id} className="flex items-center justify-between py-3">
+                <div>
+                  <p className="text-sm font-medium text-slate-800">{s.product.name}</p>
+                  <p className="text-xs text-slate-400">{s.product.sku ?? s.product.barcode ?? ''}</p>
+                </div>
+                <span className={`font-bold tabular-nums ${s.quantity <= 0 ? 'text-rose-600' : 'text-slate-700'}`}>{s.quantity}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Drawer>
+
+      {/* Transfer drawer */}
+      <Drawer
+        open={!!transferForm}
+        onClose={() => setTransferForm(null)}
+        title="Transferir Stock"
+        footer={
+          <div className="flex gap-3">
+            <button onClick={() => setTransferForm(null)} className="flex-1 rounded-lg border border-slate-300 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancelar</button>
+            <button onClick={saveTransfer} className="flex-1 rounded-lg bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500">Transferir</button>
+          </div>
+        }
+      >
+        {transferForm && (
+          <div className="space-y-4">
+            {transferError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{transferError}</div>}
+            <Field label="Almacén origen">
+              <select value={transferForm.fromWarehouseId} onChange={(e) => setTransferForm({ ...transferForm, fromWarehouseId: e.target.value })} className={inputClass}>
+                <option value="">Seleccionar…</option>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Almacén destino">
+              <select value={transferForm.toWarehouseId} onChange={(e) => setTransferForm({ ...transferForm, toWarehouseId: e.target.value })} className={inputClass}>
+                <option value="">Seleccionar…</option>
+                {warehouses.filter((w) => w.id !== transferForm.fromWarehouseId).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Producto">
+              <select value={transferForm.productId} onChange={(e) => setTransferForm({ ...transferForm, productId: e.target.value })} className={inputClass}>
+                <option value="">Seleccionar…</option>
+                {warehouseStocks.map((s) => <option key={s.productId} value={s.productId}>{s.product.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Cantidad">
+              <input type="number" min={1} value={transferForm.quantity} onChange={(e) => setTransferForm({ ...transferForm, quantity: parseInt(e.target.value) || 0 })} className={inputClass} />
+            </Field>
+          </div>
+        )}
+      </Drawer>
 
       {zoneForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setZoneForm(null)}>

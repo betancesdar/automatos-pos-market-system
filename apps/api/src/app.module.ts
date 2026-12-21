@@ -27,6 +27,7 @@ import { AiAssistantModule } from './modules/ai-assistant/ai-assistant.module';
 import { TemplatesModule } from './modules/templates/templates.module';
 import { AuditModule } from './common/audit.module';
 import { MigrationModule } from './modules/migration/migration.module';
+import { WarehouseModule } from './modules/warehouse/warehouse.module';
 import { TenantLicenseMiddleware } from './common/tenant-license.middleware';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { JwtAuthGuard, PermissionsGuard } from './common/auth.guard';
@@ -61,6 +62,7 @@ import { JwtAuthGuard, PermissionsGuard } from './common/auth.guard';
     TemplatesModule,
     AuditModule,
     MigrationModule,
+    WarehouseModule,
   ],
   controllers: [AppController],
   providers: [

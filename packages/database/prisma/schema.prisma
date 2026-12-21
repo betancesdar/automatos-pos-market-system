@@ -61,6 +61,8 @@ model Tenant {
   customers         Customer[]
   quotes            Quote[]
   zones             Zone[]
+  warehouses        Warehouse[]
+  warehouseStocks   WarehouseStock[]
   suppliers         Supplier[]
   supplierInvoices  SupplierInvoice[]
   supplierPayments  SupplierPayment[]
@@ -164,7 +166,8 @@ model Product {
   saleItems     SaleItem[]
   orderItems    OrderItem[]
   supplierItems SupplierInvoiceItem[]
-  stockMovements StockMovement[]
+  stockMovements  StockMovement[]
+  warehouseStocks WarehouseStock[]
 
   @@unique([barcode, tenantId])
   @@unique([sku, tenantId])
@@ -174,6 +177,39 @@ enum ProductType {
   PRODUCT
   SERVICE
   COMBO
+}
+
+// Almacén físico — cada tenant puede tener varios (tienda principal, bodega, sucursal).
+// El stock por almacén se lleva en WarehouseStock; Product.stock es el operacional del POS.
+model Warehouse {
+  id          String           @id @default(uuid())
+  tenantId    String
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  address     String?
+  isDefault   Boolean          @default(false)
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  stocks      WarehouseStock[]
+
+  @@unique([tenantId, name])
+}
+
+model WarehouseStock {
+  id          String    @id @default(uuid())
+  tenantId    String
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity    Int       @default(0)
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([warehouseId, productId])
+  @@index([tenantId])
 }
 
 // Zona/ubicación organizativa del inventario (Fase 5). El stock es único por
