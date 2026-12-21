@@ -6,19 +6,102 @@ import { buildSpreadsheet, readTabular, type SheetColumn } from '../../common/sp
 
 const D = (n: Prisma.Decimal.Value) => new Prisma.Decimal(n);
 
-/** Catálogo de cuentas por defecto (pequeño comercio RD) + rol de auto-posting. */
-const DEFAULT_COA: { code: string; name: string; type: AccountType; role?: string }[] = [
-  { code: '1101', name: 'Caja', type: 'ASSET', role: 'CASH' },
-  { code: '1102', name: 'Bancos', type: 'ASSET', role: 'BANK' },
-  { code: '1103', name: 'Cuentas por cobrar', type: 'ASSET', role: 'AR' },
-  { code: '1104', name: 'Inventario', type: 'ASSET', role: 'INVENTORY' },
-  { code: '1105', name: 'ITBIS adelantado (pagado)', type: 'ASSET', role: 'ITBIS_PAID' },
-  { code: '2101', name: 'Cuentas por pagar (proveedores)', type: 'LIABILITY', role: 'AP' },
-  { code: '2102', name: 'ITBIS por pagar (cobrado)', type: 'LIABILITY', role: 'ITBIS_PAYABLE' },
-  { code: '3101', name: 'Capital', type: 'EQUITY', role: 'EQUITY' },
-  { code: '4101', name: 'Ingresos por ventas', type: 'INCOME', role: 'SALES_INCOME' },
-  { code: '5101', name: 'Costo de ventas', type: 'EXPENSE', role: 'COGS' },
-  { code: '5201', name: 'Gastos generales', type: 'EXPENSE', role: 'EXPENSE' },
+interface CoaEntry {
+  code: string; name: string; type: AccountType;
+  nature?: string; isMovement?: boolean; description?: string; accountUse?: string;
+  parentCode?: string; role?: string;
+}
+
+/** Plan de cuentas estándar para pequeño comercio RD (PCGA/NIIF simplificado) */
+const DEFAULT_COA: CoaEntry[] = [
+  // ── 1 ACTIVOS ──
+  { code: '1', name: 'Activos', type: 'ASSET', nature: 'DEBIT', isMovement: false, description: 'Recursos controlados por la empresa' },
+  { code: '11', name: 'Activos corrientes', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1' },
+  { code: '111', name: 'Efectivo y equivalentes de efectivo', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '11' },
+  { code: '1111', name: 'Caja', type: 'ASSET', nature: 'DEBIT', isMovement: false, accountUse: 'Bancos tipo efectivo', parentCode: '111', role: 'CASH' },
+  { code: '11111', name: 'Efectivo POS – Terminal principal', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo efectivo', parentCode: '1111' },
+  { code: '11112', name: 'Caja chica', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo efectivo', parentCode: '1111' },
+  { code: '11113', name: 'Caja general', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo efectivo', parentCode: '1111' },
+  { code: '1112', name: 'Bancos', type: 'ASSET', nature: 'DEBIT', isMovement: false, accountUse: 'Bancos tipo bancos', parentCode: '111', role: 'BANK' },
+  { code: '11121', name: 'Banco 1', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo bancos', parentCode: '1112' },
+  { code: '112', name: 'Deudores comerciales y otras cuentas por cobrar', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '11' },
+  { code: '1121', name: 'Cuentas por cobrar comerciales', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '112' },
+  { code: '11211', name: 'Cuentas por cobrar clientes', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Cuentas por cobrar', parentCode: '1121', role: 'AR' },
+  { code: '11212', name: 'Deterioro acumulado de cuentas por cobrar', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '1121' },
+  { code: '1122', name: 'Cuentas por cobrar a socios y accionistas', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '112' },
+  { code: '11221', name: 'Cuentas por cobrar a socios', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1122' },
+  { code: '11222', name: 'Cuentas por cobrar a accionistas', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1122' },
+  { code: '113', name: 'Inventarios', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '11' },
+  { code: '1131', name: 'Inventario de mercancías', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '113', role: 'INVENTORY' },
+  { code: '114', name: 'Impuestos pagados por anticipado', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '11' },
+  { code: '1141', name: 'ITBIS adelantado (pagado en compras)', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '114', role: 'ITBIS_PAID' },
+  { code: '1142', name: 'ISR pagado por anticipado', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '114' },
+  { code: '115', name: 'Inversiones financieras a corto plazo', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '11' },
+  { code: '12', name: 'Activos no corrientes', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1' },
+  { code: '121', name: 'Propiedad, planta y equipo', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '12' },
+  { code: '1211', name: 'Equipo de cómputo', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '121' },
+  { code: '1212', name: 'Mobiliario y equipo de oficina', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '121' },
+  { code: '1213', name: 'Vehículos', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '121' },
+  { code: '1214', name: 'Mejoras a propiedades arrendadas', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '121' },
+  { code: '1215', name: 'Depreciación acumulada', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '121' },
+  // ── 2 PASIVOS ──
+  { code: '2', name: 'Pasivos', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, description: 'Obligaciones de la empresa con terceros' },
+  { code: '21', name: 'Pasivos corrientes', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2' },
+  { code: '211', name: 'Cuentas por pagar comerciales', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '21' },
+  { code: '2111', name: 'Cuentas por pagar a proveedores', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, accountUse: 'Cuentas por pagar', parentCode: '211', role: 'AP' },
+  { code: '2112', name: 'Anticipos recibidos de clientes', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '211' },
+  { code: '212', name: 'Impuestos por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '21' },
+  { code: '2121', name: 'ITBIS por pagar (cobrado en ventas)', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '212', role: 'ITBIS_PAYABLE' },
+  { code: '2122', name: 'ISR retenido a empleados por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '212' },
+  { code: '2123', name: 'ISR retenido a proveedores por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '212' },
+  { code: '2124', name: 'ITBIS retenido por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '212' },
+  { code: '213', name: 'Nóminas y prestaciones por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '21' },
+  { code: '2131', name: 'Sueldos y salarios por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '213' },
+  { code: '2132', name: 'Prestaciones laborales por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '213' },
+  { code: '214', name: 'Préstamos y financiamientos a corto plazo', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '21' },
+  { code: '2141', name: 'Préstamos bancarios a corto plazo', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '214' },
+  { code: '22', name: 'Pasivos no corrientes', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2' },
+  { code: '2211', name: 'Préstamos bancarios a largo plazo', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '22' },
+  // ── 3 PATRIMONIO ──
+  { code: '3', name: 'Patrimonio', type: 'EQUITY', nature: 'CREDIT', isMovement: false, description: 'Interés residual de los propietarios' },
+  { code: '31', name: 'Capital social', type: 'EQUITY', nature: 'CREDIT', isMovement: false, parentCode: '3' },
+  { code: '3111', name: 'Capital aportado', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '31', role: 'EQUITY' },
+  { code: '32', name: 'Resultados acumulados', type: 'EQUITY', nature: 'CREDIT', isMovement: false, parentCode: '3' },
+  { code: '3211', name: 'Utilidades retenidas de ejercicios anteriores', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '32' },
+  { code: '3212', name: 'Pérdidas acumuladas', type: 'EQUITY', nature: 'DEBIT', isMovement: true, parentCode: '32' },
+  { code: '3213', name: 'Utilidad (pérdida) del ejercicio', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '32' },
+  // ── 4 INGRESOS ──
+  { code: '4', name: 'Ingresos', type: 'INCOME', nature: 'CREDIT', isMovement: false, description: 'Incrementos de beneficios económicos durante el período' },
+  { code: '41', name: 'Ingresos operacionales', type: 'INCOME', nature: 'CREDIT', isMovement: false, parentCode: '4' },
+  { code: '4111', name: 'Ingresos por ventas de mercancías', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '41', role: 'SALES_INCOME' },
+  { code: '4112', name: 'Ingresos por servicios prestados', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '41' },
+  { code: '4113', name: 'Devoluciones y descuentos en ventas', type: 'INCOME', nature: 'DEBIT', isMovement: true, parentCode: '41' },
+  { code: '42', name: 'Otros ingresos', type: 'INCOME', nature: 'CREDIT', isMovement: false, parentCode: '4' },
+  { code: '4211', name: 'Ingresos financieros (intereses ganados)', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '42' },
+  { code: '4212', name: 'Ganancia en venta de activos', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '42' },
+  { code: '4213', name: 'Otros ingresos no operacionales', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '42' },
+  // ── 5 COSTOS Y GASTOS ──
+  { code: '5', name: 'Costos y gastos', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, description: 'Decrementos de beneficios económicos durante el período' },
+  { code: '51', name: 'Costo de ventas', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5111', name: 'Costo de mercancías vendidas', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '51', role: 'COGS' },
+  { code: '5112', name: 'Devoluciones y descuentos en compras', type: 'EXPENSE', nature: 'CREDIT', isMovement: true, parentCode: '51' },
+  { code: '52', name: 'Gastos de ventas y distribución', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5211', name: 'Comisiones a vendedores', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '52' },
+  { code: '5212', name: 'Publicidad y mercadeo', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '52' },
+  { code: '5213', name: 'Flete y transporte de ventas', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '52' },
+  { code: '53', name: 'Gastos generales y de administración', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5311', name: 'Sueldos y salarios (admin)', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53', role: 'EXPENSE' },
+  { code: '5312', name: 'Alquiler de local', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
+  { code: '5313', name: 'Energía eléctrica', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
+  { code: '5314', name: 'Agua y alcantarillado', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
+  { code: '5315', name: 'Teléfono e internet', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
+  { code: '5316', name: 'Papelería y útiles de oficina', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
+  { code: '5317', name: 'Seguros', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
+  { code: '5318', name: 'Depreciación del período', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
+  { code: '5319', name: 'Gastos varios y menores', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
+  { code: '54', name: 'Gastos financieros', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5411', name: 'Intereses y comisiones bancarias', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '54' },
+  { code: '5412', name: 'Pérdida en diferencial cambiario', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '54' },
 ];
 
 const ACCOUNT_IMPORT_FIELDS = [
@@ -50,24 +133,41 @@ export class LedgerService {
   async ensureDefaults(tenantId: string) {
     const count = await this.prisma.account.count({ where: { tenantId } });
     if (count > 0) return;
-    await this.prisma.$transaction(async (tx) => {
-      for (const a of DEFAULT_COA) {
-        const acc = await tx.account.create({
-          data: { tenantId, code: a.code, name: a.name, type: a.type },
-        });
-        if (a.role) {
-          await tx.accountMapping.create({ data: { tenantId, role: a.role, accountId: acc.id } });
-        }
+    // Create accounts in order (parents before children)
+    const idByCode = new Map<string, string>();
+    for (const a of DEFAULT_COA) {
+      const parentId = a.parentCode ? (idByCode.get(a.parentCode) ?? null) : null;
+      const acc = await this.prisma.account.create({
+        data: {
+          tenantId, code: a.code, name: a.name, type: a.type,
+          nature: a.nature ?? 'DEBIT',
+          isMovement: a.isMovement ?? false,
+          description: a.description ?? null,
+          accountUse: a.accountUse ?? null,
+          parentId,
+        },
+      });
+      idByCode.set(a.code, acc.id);
+      if (a.role) {
+        await this.prisma.accountMapping.create({ data: { tenantId, role: a.role, accountId: acc.id } });
       }
-    });
+    }
   }
 
   async listAccounts(tenantId: string) {
     await this.ensureDefaults(tenantId);
-    return this.prisma.account.findMany({ where: { tenantId }, orderBy: { code: 'asc' } });
+    return this.prisma.account.findMany({
+      where: { tenantId },
+      orderBy: { code: 'asc' },
+      include: { initialBalance: true },
+    });
   }
 
-  async createAccount(tenantId: string, dto: { code: string; name: string; type: AccountType; parentId?: string | null }) {
+  async createAccount(tenantId: string, dto: {
+    code: string; name: string; type: AccountType;
+    nature?: string; isMovement?: boolean; description?: string; accountUse?: string;
+    parentId?: string | null;
+  }) {
     const code = dto.code?.trim();
     const name = dto.name?.trim();
     if (!code || !name) throw new BadRequestException('Código y nombre son obligatorios');
@@ -77,11 +177,21 @@ export class LedgerService {
     const clash = await this.prisma.account.findFirst({ where: { tenantId, code } });
     if (clash) throw new ConflictException('Ya existe una cuenta con ese código');
     return this.prisma.account.create({
-      data: { tenantId, code, name, type: dto.type, parentId: dto.parentId || null },
+      data: {
+        tenantId, code, name, type: dto.type,
+        nature: dto.nature ?? 'DEBIT',
+        isMovement: dto.isMovement ?? false,
+        description: dto.description ?? null,
+        accountUse: dto.accountUse ?? null,
+        parentId: dto.parentId || null,
+      },
     });
   }
 
-  async updateAccount(tenantId: string, id: string, dto: { name?: string; active?: boolean }) {
+  async updateAccount(tenantId: string, id: string, dto: {
+    name?: string; active?: boolean; description?: string; accountUse?: string;
+    nature?: string; isMovement?: boolean;
+  }) {
     const acc = await this.prisma.account.findFirst({ where: { id, tenantId } });
     if (!acc) throw new NotFoundException('Cuenta no encontrada');
     return this.prisma.account.update({
@@ -89,8 +199,37 @@ export class LedgerService {
       data: {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.active !== undefined ? { active: dto.active } : {}),
+        ...(dto.description !== undefined ? { description: dto.description || null } : {}),
+        ...(dto.accountUse !== undefined ? { accountUse: dto.accountUse || null } : {}),
+        ...(dto.nature !== undefined ? { nature: dto.nature } : {}),
+        ...(dto.isMovement !== undefined ? { isMovement: dto.isMovement } : {}),
       },
     });
+  }
+
+  // ─────────────────────── Saldos iniciales ───────────────────────
+
+  async listInitialBalances(tenantId: string) {
+    return this.prisma.initialBalance.findMany({
+      where: { tenantId },
+      include: { account: { select: { code: true, name: true, type: true, nature: true } } },
+    });
+  }
+
+  async upsertInitialBalance(tenantId: string, accountId: string, amount: number, asOf: string) {
+    const acc = await this.prisma.account.findFirst({ where: { id: accountId, tenantId } });
+    if (!acc) throw new NotFoundException('Cuenta no encontrada');
+    return this.prisma.initialBalance.upsert({
+      where: { accountId },
+      update: { amount: D(amount), asOf: new Date(asOf), tenantId },
+      create: { tenantId, accountId, amount: D(amount), asOf: new Date(asOf) },
+    });
+  }
+
+  async deleteInitialBalance(tenantId: string, accountId: string) {
+    const bal = await this.prisma.initialBalance.findFirst({ where: { accountId, tenantId } });
+    if (!bal) throw new NotFoundException('Saldo inicial no encontrado');
+    await this.prisma.initialBalance.delete({ where: { accountId } });
   }
 
   /** Mapeo rol → cuenta (para configurar el auto-posting). */

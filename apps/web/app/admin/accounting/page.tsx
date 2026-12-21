@@ -13,7 +13,7 @@ import {
   type SegItem,
 } from '../../../components/ui';
 
-type Group = 'resumen' | 'declaraciones' | 'libros' | 'operacion' | 'cierre' | 'ecf';
+type Group = 'resumen' | 'declaraciones' | 'libros' | 'catalogo' | 'operacion' | 'cierre' | 'ecf';
 type OpSub = 'compras' | 'movimientos' | 'conciliaciones';
 
 interface DashboardData {
@@ -44,6 +44,12 @@ interface EcfSubmission {
   id: string; status: string; attempts: number; encf: string | null; legalStatus: string | null; trackId: string | null; lastError: string | null; createdAt: string;
   sale: { invoiceNumber: string | null; ncf: string | null; total: number; createdAt: string };
 }
+interface Account {
+  id: string; code: string; name: string; type: string; nature: string; isMovement: boolean;
+  description: string | null; accountUse: string | null; parentId: string | null; active: boolean;
+  initialBalance: { amount: string; asOf: string } | null;
+}
+interface InitialBalance { accountId: string; amount: string; asOf: string; account: { code: string; name: string; type: string; nature: string } }
 
 const MONTH_NAMES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const money = (n: number | undefined | null) => `RD$ ${(n ?? 0).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -95,6 +101,17 @@ export default function AccountingPage() {
   const [entryForm, setEntryForm] = useState({ date: new Date().toISOString().slice(0, 10), type: 'EXPENSE' as AccountingEntry['type'], category: '', amount: '', description: '' });
   const [showEntryForm, setShowEntryForm] = useState(false);
 
+  // ── Catálogo de cuentas ──
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [expandedCodes, setExpandedCodes] = useState<Set<string>>(new Set(['1', '2', '3', '4', '5']));
+  const [selectedAccount, setSelectedAccount] = useState<Account | null>(null);
+  const [showAccountForm, setShowAccountForm] = useState(false);
+  const [showInitialBalances, setShowInitialBalances] = useState(false);
+  const [initialBalances, setInitialBalances] = useState<InitialBalance[]>([]);
+  const [accountForm, setAccountForm] = useState({ code: '', name: '', type: 'ASSET', nature: 'DEBIT', isMovement: false, description: '', accountUse: '', parentId: '' });
+  const [ibForm, setIbForm] = useState({ accountId: '', amount: '', asOf: new Date().toISOString().slice(0, 10) });
+  const [savingAccount, setSavingAccount] = useState(false);
+
   const flash = (msg: string) => { setNotice(msg); setTimeout(() => setNotice(''), 4000); };
   const fail = (err: unknown, fallback: string) => setError(err instanceof Error ? err.message : fallback);
 
@@ -124,18 +141,27 @@ export default function AccountingPage() {
     if (!tenantId) return;
     try { setEntries(await apiFetch<AccountingEntry[]>(`/accounting/entries?year=${year}&month=${month}`, tenantId)); } catch (err) { fail(err, 'Error cargando movimientos'); }
   }, [tenantId, year, month]);
+  const loadAccounts = useCallback(async () => {
+    if (!tenantId) return;
+    try { setAccounts(await apiFetch<Account[]>('/accounting/accounts', tenantId)); } catch (err) { fail(err, 'Error cargando catálogo'); }
+  }, [tenantId]);
+  const loadInitialBalances = useCallback(async () => {
+    if (!tenantId) return;
+    try { setInitialBalances(await apiFetch<InitialBalance[]>('/accounting/initial-balances', tenantId)); } catch (err) { fail(err, 'Error cargando saldos iniciales'); }
+  }, [tenantId]);
 
   useEffect(() => {
     setError('');
     if (group === 'resumen' || group === 'declaraciones') loadDashboard();
     if (group === 'cierre') loadPeriods();
     if (group === 'ecf') loadEcf();
+    if (group === 'catalogo') loadAccounts();
     if (group === 'operacion') {
       if (opSub === 'compras') { loadPurchases(); loadDashboard(); }
       if (opSub === 'movimientos') { loadEntries(); loadDashboard(); }
       if (opSub === 'conciliaciones') loadRecs();
     }
-  }, [group, opSub, loadDashboard, loadPeriods, loadEcf, loadPurchases, loadEntries, loadRecs]);
+  }, [group, opSub, loadDashboard, loadPeriods, loadEcf, loadPurchases, loadEntries, loadRecs, loadAccounts]);
 
   // ── actions ──
   const lookupPurchaseRnc = async (raw: string) => {
@@ -229,6 +255,58 @@ export default function AccountingPage() {
     catch (err) { fail(err, 'Error reintentando emisión'); }
   };
 
+  // ── catálogo de cuentas actions ──
+  const saveAccount = async () => {
+    setSavingAccount(true); setError('');
+    try {
+      if (selectedAccount) {
+        await apiFetch(`/accounting/accounts/${selectedAccount.id}`, tenantId, {
+          method: 'PATCH',
+          body: JSON.stringify({ name: accountForm.name, description: accountForm.description || null, accountUse: accountForm.accountUse || null, nature: accountForm.nature, isMovement: accountForm.isMovement }),
+        });
+        flash('Cuenta actualizada');
+      } else {
+        await apiFetch('/accounting/accounts', tenantId, {
+          method: 'POST',
+          body: JSON.stringify({ code: accountForm.code, name: accountForm.name, type: accountForm.type, nature: accountForm.nature, isMovement: accountForm.isMovement, description: accountForm.description || null, accountUse: accountForm.accountUse || null, parentId: accountForm.parentId || null }),
+        });
+        flash('Cuenta creada');
+      }
+      setShowAccountForm(false); setSelectedAccount(null); loadAccounts();
+    } catch (err) { fail(err, 'Error guardando cuenta'); } finally { setSavingAccount(false); }
+  };
+
+  const saveInitialBalance = async () => {
+    if (!ibForm.accountId || !ibForm.amount) return;
+    setSavingAccount(true); setError('');
+    try {
+      await apiFetch(`/accounting/initial-balances/${ibForm.accountId}`, tenantId, {
+        method: 'PUT',
+        body: JSON.stringify({ amount: parseFloat(ibForm.amount), asOf: ibForm.asOf }),
+      });
+      flash('Saldo inicial guardado'); loadAccounts(); loadInitialBalances();
+      setIbForm((f) => ({ ...f, accountId: '', amount: '' }));
+    } catch (err) { fail(err, 'Error guardando saldo inicial'); } finally { setSavingAccount(false); }
+  };
+
+  const deleteInitialBalance = async (accountId: string) => {
+    try {
+      await apiFetch(`/accounting/initial-balances/${accountId}`, tenantId, { method: 'DELETE' });
+      flash('Saldo inicial eliminado'); loadAccounts(); loadInitialBalances();
+    } catch (err) { fail(err, 'Error eliminando saldo'); }
+  };
+
+  // Build tree from flat list
+  const buildTree = (flat: Account[]): Account[] => {
+    const byId = new Map(flat.map((a) => [a.id, { ...a, _children: [] as Account[] }]));
+    const roots: (Account & { _children: Account[] })[] = [];
+    for (const a of byId.values()) {
+      if (a.parentId && byId.has(a.parentId)) byId.get(a.parentId)!._children.push(a);
+      else roots.push(a);
+    }
+    return roots;
+  };
+
   // ── chrome ──
   const periodSelector = (
     <div className="flex items-center gap-2">
@@ -245,6 +323,7 @@ export default function AccountingPage() {
     { key: 'resumen', label: 'Resumen', icon: <span>📊</span> },
     { key: 'declaraciones', label: 'Declaraciones DGII', icon: <span>📑</span> },
     { key: 'libros', label: 'Libros y Estados', icon: <span>📘</span> },
+    { key: 'catalogo', label: 'Catálogo de cuentas', icon: <span>🗂️</span> },
     { key: 'operacion', label: 'Operación', icon: <span>🧾</span> },
     { key: 'cierre', label: 'Cierre', icon: <span>🔒</span> },
     ...(isAdmin ? [{ key: 'ecf', label: 'e-CF', icon: <span>⚡</span> }] : []),
@@ -342,6 +421,127 @@ export default function AccountingPage() {
 
             {/* ─── LIBROS Y ESTADOS ─── */}
             {group === 'libros' && <LedgerPanel tenantId={tenantId} canManage={isAdmin} />}
+
+            {/* ─── CATÁLOGO DE CUENTAS ─── */}
+            {group === 'catalogo' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-800">Catálogo de cuentas</h2>
+                    <p className="text-sm text-slate-500">Configura y personaliza las cuentas contables del plan de cuentas</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button variant="ghost" size="sm" onClick={() => { setShowInitialBalances(true); loadInitialBalances(); }}>Saldos iniciales</Button>
+                    {isAdmin && <Button size="sm" onClick={() => { setSelectedAccount(null); setAccountForm({ code: '', name: '', type: 'ASSET', nature: 'DEBIT', isMovement: false, description: '', accountUse: '', parentId: '' }); setShowAccountForm(true); }}>+ Nueva cuenta</Button>}
+                  </div>
+                </div>
+
+                <SoftCard className="overflow-hidden p-0">
+                  {/* Table header */}
+                  <div className="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_0.8fr_32px] gap-0 border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-slate-500">
+                    <span>Nombre de la cuenta</span>
+                    <span>Uso de cuenta</span>
+                    <span>Descripción</span>
+                    <span>Tipo de cuenta</span>
+                    <span>Naturaleza</span>
+                    <span />
+                  </div>
+                  {/* Tree rows */}
+                  {accounts.length === 0 ? (
+                    <EmptyState title="Sin cuentas" hint="El catálogo se cargará automáticamente al guardar una transacción" />
+                  ) : (
+                    <AccountTree
+                      nodes={buildTree(accounts) as (Account & { _children: Account[] })[]}
+                      depth={0}
+                      expanded={expandedCodes}
+                      onToggle={(code) => setExpandedCodes((s) => { const n = new Set(s); n.has(code) ? n.delete(code) : n.add(code); return n; })}
+                      onSelect={(a) => { setSelectedAccount(a); setAccountForm({ code: a.code, name: a.name, type: a.type, nature: a.nature, isMovement: a.isMovement, description: a.description ?? '', accountUse: a.accountUse ?? '', parentId: a.parentId ?? '' }); setShowAccountForm(true); }}
+                    />
+                  )}
+                </SoftCard>
+
+                {/* Drawer: cuenta form */}
+                <Drawer open={showAccountForm} onClose={() => { setShowAccountForm(false); setSelectedAccount(null); }} title={selectedAccount ? 'Editar cuenta' : 'Nueva cuenta'}>
+                  <div className="space-y-4">
+                    {!selectedAccount && (
+                      <>
+                        <Field label="Código"><input className={inputClass} value={accountForm.code} onChange={(e) => setAccountForm((f) => ({ ...f, code: e.target.value }))} placeholder="ej. 1101" /></Field>
+                        <Field label="Tipo de cuenta">
+                          <select className={inputClass} value={accountForm.type} onChange={(e) => setAccountForm((f) => ({ ...f, type: e.target.value }))}>
+                            <option value="ASSET">Activo</option>
+                            <option value="LIABILITY">Pasivo</option>
+                            <option value="EQUITY">Patrimonio</option>
+                            <option value="INCOME">Ingreso</option>
+                            <option value="EXPENSE">Gasto / Costo</option>
+                          </select>
+                        </Field>
+                        <Field label="Cuenta padre (opcional)">
+                          <select className={inputClass} value={accountForm.parentId} onChange={(e) => setAccountForm((f) => ({ ...f, parentId: e.target.value }))}>
+                            <option value="">— Sin padre (cuenta raíz) —</option>
+                            {accounts.filter((a) => !a.isMovement).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                          </select>
+                        </Field>
+                      </>
+                    )}
+                    <Field label="Nombre"><input className={inputClass} value={accountForm.name} onChange={(e) => setAccountForm((f) => ({ ...f, name: e.target.value }))} /></Field>
+                    <Field label="Naturaleza">
+                      <select className={inputClass} value={accountForm.nature} onChange={(e) => setAccountForm((f) => ({ ...f, nature: e.target.value }))}>
+                        <option value="DEBIT">Débito</option>
+                        <option value="CREDIT">Crédito</option>
+                      </select>
+                    </Field>
+                    <Field label="Nivel">
+                      <select className={inputClass} value={accountForm.isMovement ? 'movement' : 'major'} onChange={(e) => setAccountForm((f) => ({ ...f, isMovement: e.target.value === 'movement' }))}>
+                        <option value="major">Cuenta mayor (agrupa)</option>
+                        <option value="movement">Cuenta de movimiento (recibe asientos)</option>
+                      </select>
+                    </Field>
+                    <Field label="Uso de cuenta (opcional)"><input className={inputClass} value={accountForm.accountUse} onChange={(e) => setAccountForm((f) => ({ ...f, accountUse: e.target.value }))} placeholder="ej. Bancos tipo efectivo" /></Field>
+                    <Field label="Descripción (opcional)"><textarea className={inputClass} rows={2} value={accountForm.description} onChange={(e) => setAccountForm((f) => ({ ...f, description: e.target.value }))} /></Field>
+                    <div className="flex gap-2 pt-2">
+                      <Button onClick={saveAccount} disabled={savingAccount} className="flex-1">{savingAccount ? 'Guardando…' : 'Guardar'}</Button>
+                      <Button variant="ghost" onClick={() => { setShowAccountForm(false); setSelectedAccount(null); }}>Cancelar</Button>
+                    </div>
+                  </div>
+                </Drawer>
+
+                {/* Drawer: saldos iniciales */}
+                <Drawer open={showInitialBalances} onClose={() => setShowInitialBalances(false)} title="Saldos iniciales">
+                  <div className="space-y-5">
+                    <p className="text-sm text-slate-500">Los saldos de apertura definen el balance de las cuentas antes de que comiences a registrar transacciones en Automatos.</p>
+                    <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Registrar o actualizar saldo</p>
+                      <Field label="Cuenta">
+                        <select className={inputClass} value={ibForm.accountId} onChange={(e) => setIbForm((f) => ({ ...f, accountId: e.target.value }))}>
+                          <option value="">— Selecciona una cuenta —</option>
+                          {accounts.filter((a) => a.isMovement).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Monto"><input type="number" step="0.01" className={inputClass} value={ibForm.amount} onChange={(e) => setIbForm((f) => ({ ...f, amount: e.target.value }))} placeholder="0.00" /></Field>
+                      <Field label="Fecha de apertura"><input type="date" className={inputClass} value={ibForm.asOf} onChange={(e) => setIbForm((f) => ({ ...f, asOf: e.target.value }))} /></Field>
+                      <Button onClick={saveInitialBalance} disabled={savingAccount || !ibForm.accountId || !ibForm.amount} className="w-full">{savingAccount ? 'Guardando…' : 'Guardar saldo'}</Button>
+                    </div>
+                    {initialBalances.length > 0 && (
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Saldos registrados</p>
+                        {initialBalances.map((b) => (
+                          <div key={b.accountId} className="flex items-center justify-between rounded-xl border border-slate-100 bg-white px-4 py-2.5">
+                            <div>
+                              <p className="text-sm font-medium text-slate-800">{b.account.code} · {b.account.name}</p>
+                              <p className="text-xs text-slate-500">{b.account.type} · {b.account.nature === 'DEBIT' ? 'Débito' : 'Crédito'} · {new Date(b.asOf).toLocaleDateString('es-DO')}</p>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <span className="font-semibold tabular-nums text-slate-800">{money(parseFloat(b.amount))}</span>
+                              <button onClick={() => deleteInitialBalance(b.accountId)} className="text-xs text-rose-500 hover:text-rose-700">✕</button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </Drawer>
+              </div>
+            )}
 
             {/* ─── OPERACIÓN ─── */}
             {group === 'operacion' && (
@@ -752,5 +952,91 @@ function EcfSection({
         </TableShell>
       )}
     </div>
+  );
+}
+
+// ── Catálogo de cuentas: árbol jerárquico ──
+const TYPE_LABEL: Record<string, string> = {
+  ASSET: 'Activo', LIABILITY: 'Pasivo', EQUITY: 'Patrimonio', INCOME: 'Ingreso', EXPENSE: 'Gasto',
+};
+const TYPE_COLOR: Record<string, string> = {
+  ASSET: 'bg-sky-50 text-sky-700', LIABILITY: 'bg-orange-50 text-orange-700',
+  EQUITY: 'bg-violet-50 text-violet-700', INCOME: 'bg-emerald-50 text-emerald-700',
+  EXPENSE: 'bg-rose-50 text-rose-700',
+};
+
+function AccountRow({
+  account, depth, expanded, onToggle, onSelect,
+}: {
+  account: Account & { _children?: Account[] };
+  depth: number;
+  expanded: Set<string>;
+  onToggle: (code: string) => void;
+  onSelect: (a: Account) => void;
+}) {
+  const hasChildren = (account as Account & { _children?: Account[] })._children?.length ?? 0 > 0;
+  const isOpen = expanded.has(account.code);
+
+  return (
+    <>
+      <div
+        className="grid grid-cols-[2fr_1.2fr_1fr_0.8fr_0.8fr_32px] gap-0 border-b border-slate-50 px-4 py-2 text-sm transition-colors hover:bg-slate-50/60"
+        style={{ paddingLeft: `${16 + depth * 20}px` }}
+      >
+        {/* Name + expand toggle */}
+        <div className="flex min-w-0 items-center gap-1.5">
+          {hasChildren ? (
+            <button onClick={() => onToggle(account.code)} className="shrink-0 text-slate-400 hover:text-slate-600 transition-transform" style={{ transform: isOpen ? 'rotate(90deg)' : 'none' }}>
+              ▶
+            </button>
+          ) : (
+            <span className="w-4 shrink-0" />
+          )}
+          <span className={`truncate font-${depth === 0 ? 'semibold' : depth === 1 ? 'medium' : 'normal'} text-slate-${depth === 0 ? '900' : '700'}`}>
+            {account.name}
+          </span>
+          {!account.active && <span className="ml-1 rounded bg-slate-100 px-1 text-[10px] text-slate-400">inactiva</span>}
+        </div>
+        {/* Uso de cuenta */}
+        <div className="flex items-center truncate text-slate-500 text-xs">{account.accountUse ?? '—'}</div>
+        {/* Descripción */}
+        <div className="flex items-center truncate text-slate-400 text-xs">{account.description ?? '—'}</div>
+        {/* Tipo */}
+        <div className="flex items-center">
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${TYPE_COLOR[account.type] ?? 'bg-slate-100 text-slate-600'}`}>
+            {account.isMovement ? 'C. movimiento' : 'C. mayor'}
+          </span>
+        </div>
+        {/* Naturaleza */}
+        <div className="flex items-center">
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${account.nature === 'DEBIT' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700'}`}>
+            {account.nature === 'DEBIT' ? 'Débito' : 'Crédito'}
+          </span>
+        </div>
+        {/* Edit */}
+        <button onClick={() => onSelect(account)} className="flex items-center justify-center text-slate-300 hover:text-slate-600 transition-colors">✏</button>
+      </div>
+      {isOpen && (account as Account & { _children?: Account[] })._children?.map((child) => (
+        <AccountRow key={child.id} account={child as Account & { _children?: Account[] }} depth={depth + 1} expanded={expanded} onToggle={onToggle} onSelect={onSelect} />
+      ))}
+    </>
+  );
+}
+
+function AccountTree({
+  nodes, depth, expanded, onToggle, onSelect,
+}: {
+  nodes: (Account & { _children: Account[] })[];
+  depth: number;
+  expanded: Set<string>;
+  onToggle: (code: string) => void;
+  onSelect: (a: Account) => void;
+}) {
+  return (
+    <>
+      {nodes.map((n) => (
+        <AccountRow key={n.id} account={n} depth={depth} expanded={expanded} onToggle={onToggle} onSelect={onSelect} />
+      ))}
+    </>
   );
 }

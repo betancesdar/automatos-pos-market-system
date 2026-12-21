@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Patch, Put, Body, Param, Query, Req,
+  Controller, Get, Post, Patch, Put, Delete, Body, Param, Query, Req,
   UseInterceptors, UploadedFile, Res, StreamableFile, BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -45,8 +45,30 @@ export class LedgerController {
 
   @RequirePermissions('accounting.manage')
   @Patch('accounts/:id')
-  updateAccount(@TenantId() tenantId: string, @Param('id') id: string, @Body() body: { name?: string; active?: boolean }) {
+  updateAccount(@TenantId() tenantId: string, @Param('id') id: string, @Body() body: { name?: string; active?: boolean; description?: string; accountUse?: string; nature?: string; isMovement?: boolean }) {
     return this.ledger.updateAccount(tenantId, id, body);
+  }
+
+  // ── Saldos iniciales ──
+  @Get('initial-balances')
+  listInitialBalances(@TenantId() tenantId: string) {
+    return this.ledger.listInitialBalances(tenantId);
+  }
+
+  @RequirePermissions('accounting.manage')
+  @Put('initial-balances/:accountId')
+  upsertInitialBalance(
+    @TenantId() tenantId: string,
+    @Param('accountId') accountId: string,
+    @Body() body: { amount: number; asOf: string },
+  ) {
+    return this.ledger.upsertInitialBalance(tenantId, accountId, body.amount, body.asOf);
+  }
+
+  @RequirePermissions('accounting.manage')
+  @Delete('initial-balances/:accountId')
+  deleteInitialBalance(@TenantId() tenantId: string, @Param('accountId') accountId: string) {
+    return this.ledger.deleteInitialBalance(tenantId, accountId);
   }
 
   @RequirePermissions('accounting.manage')
