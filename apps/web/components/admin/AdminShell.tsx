@@ -38,7 +38,7 @@ const NAV: NavItem[] = [
       { href: '/admin/expenses/recurring', label: 'Pagos recurrentes' },
       { href: '/admin/purchasing/credit-notes', label: 'Notas de crédito' },
       { href: '/admin/purchasing/orders', label: 'Órdenes de compra' },
-      { label: 'Recepción de comprobantes', soon: true },
+      { href: '/admin/purchasing/comprobantes', label: 'Recepción de comprobantes' },
     ],
   },
   { href: '/admin/inventory', label: 'Inventario', icon: '📦' },

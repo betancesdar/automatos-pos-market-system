@@ -186,4 +186,36 @@ export class PronesoftClient {
       businessId,
     );
   }
+
+  async listReceivedDocuments(
+    creds: MatrizCreds,
+    businessId: string | null,
+    params: { page?: number; limit?: number; from?: string; to?: string } = {},
+  ) {
+    const qs = new URLSearchParams({
+      page: String(params.page ?? 1),
+      limit: String(params.limit ?? 50),
+      ...(params.from ? { from: params.from } : {}),
+      ...(params.to ? { to: params.to } : {}),
+    }).toString();
+    return this.authedFetch(creds, `/received-documents?${qs}`, { method: 'GET' }, businessId);
+  }
+
+  async getReceivedDocument(creds: MatrizCreds, businessId: string | null, pronesoftDocId: string) {
+    return this.authedFetch(creds, `/received-documents/${pronesoftDocId}`, { method: 'GET' }, businessId);
+  }
+
+  async sendCommercialApproval(
+    creds: MatrizCreds,
+    businessId: string | null,
+    pronesoftDocId: string,
+    payload: { approved: boolean; reason?: string },
+  ) {
+    return this.authedFetch(
+      creds,
+      `/received-documents/${pronesoftDocId}/commercial-approval`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      businessId,
+    );
+  }
 }
