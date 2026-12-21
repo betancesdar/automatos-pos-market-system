@@ -61,7 +61,7 @@ export function ReceivedPaymentsPanel({ tenantId, canManage }: Props) {
       const qs = new URLSearchParams({ page: String(page) });
       if (search) qs.set('search', search);
       const res = await apiFetch<{ data: ReceivedPayment[]; total: number }>(
-        `received-payments?${qs}`, tenantId,
+        `/received-payments?${qs}`, tenantId,
       );
       setPayments(res.data ?? []);
       setTotal(res.total ?? 0);
@@ -75,7 +75,7 @@ export function ReceivedPaymentsPanel({ tenantId, canManage }: Props) {
   const handleDelete = async (id: string) => {
     if (!canManage) return;
     if (!confirm('¿Eliminar este pago? Esta acción revertirá el abono aplicado.')) return;
-    await apiFetch(`received-payments/${id}`, tenantId, { method: 'DELETE' });
+    await apiFetch(`/received-payments/${id}`, tenantId, { method: 'DELETE' });
     loadList();
   };
 
@@ -99,9 +99,9 @@ export function ReceivedPaymentsPanel({ tenantId, canManage }: Props) {
   const openNew = async () => {
     if (!tenantId) return;
     const [custRes, baRes, numRes] = await Promise.all([
-      apiFetch<Customer[]>('customers', tenantId),
-      apiFetch<BankAccount[]>('banks/accounts', tenantId),
-      apiFetch<{ number: number }>('received-payments/next-number', tenantId),
+      apiFetch<Customer[]>('/customers', tenantId),
+      apiFetch<BankAccount[]>('/banks/accounts', tenantId),
+      apiFetch<{ number: number }>('/received-payments/next-number', tenantId),
     ]);
     setCustomers(Array.isArray(custRes) ? custRes : []);
     setBankAccounts(Array.isArray(baRes) ? baRes : []);
@@ -119,7 +119,7 @@ export function ReceivedPaymentsPanel({ tenantId, canManage }: Props) {
       setPendingInvoices([]); setSelectedInvoice(null); return;
     }
     apiFetch<CreditSalePending[]>(
-      `received-payments/pending-invoices?customerId=${customerId}`, tenantId,
+      `/received-payments/pending-invoices?customerId=${customerId}`, tenantId,
     ).then(setPendingInvoices).catch(() => setPendingInvoices([]));
   }, [tenantId, customerId, incomeType]);
 
@@ -138,7 +138,7 @@ export function ReceivedPaymentsPanel({ tenantId, canManage }: Props) {
 
     setSaving(true);
     try {
-      await apiFetch('received-payments', tenantId, {
+      await apiFetch('/received-payments', tenantId, {
         method: 'POST',
         body: JSON.stringify({
           type: incomeType,
