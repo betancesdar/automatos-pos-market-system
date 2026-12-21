@@ -1,14 +1,12 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { AnimatePresence } from 'framer-motion';
 import { AdminShell } from '../../../components/admin/AdminShell';
 import { useAuth } from '../../../lib/auth-context';
 import { apiFetch, apiDownload } from '../../../lib/api';
 import { LedgerPanel } from '../../../components/admin/LedgerPanel';
 import { BankingPanel } from '../../../components/admin/BankingPanel';
-import { ExpensesPanel } from '../../../components/admin/ExpensesPanel';
 import {
   SoftCard, SectionHeader, Stat, Button, Field, inputClass, EmptyState, Pill,
   SegmentedNav, Drawer, Reveal, FadeIn, Stagger,
@@ -16,7 +14,7 @@ import {
   type SegItem,
 } from '../../../components/ui';
 
-type Group = 'resumen' | 'declaraciones' | 'libros' | 'bancos' | 'gastos' | 'catalogo' | 'operacion' | 'cierre' | 'ecf';
+type Group = 'resumen' | 'declaraciones' | 'libros' | 'bancos' | 'catalogo' | 'operacion' | 'cierre' | 'ecf';
 type OpSub = 'compras' | 'movimientos' | 'conciliaciones';
 
 interface DashboardData {
@@ -77,8 +75,7 @@ export default function AccountingPage() {
   const isAdmin = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
 
   const now = new Date();
-  const searchParams = useSearchParams();
-  const [group, setGroup] = useState<Group>((searchParams.get('tab') as Group) ?? 'resumen');
+  const [group, setGroup] = useState<Group>('resumen');
   const [opSub, setOpSub] = useState<OpSub>('compras');
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -342,7 +339,6 @@ export default function AccountingPage() {
     { key: 'declaraciones', label: 'Declaraciones DGII', icon: <span>📑</span> },
     { key: 'libros', label: 'Libros y Estados', icon: <span>📘</span> },
     { key: 'bancos', label: 'Bancos', icon: <span>🏦</span> },
-    { key: 'gastos', label: 'Pagos y gastos', icon: <span>💸</span> },
     { key: 'catalogo', label: 'Catálogo de cuentas', icon: <span>🗂️</span> },
     { key: 'operacion', label: 'Operación', icon: <span>🧾</span> },
     { key: 'cierre', label: 'Cierre', icon: <span>🔒</span> },
@@ -444,8 +440,6 @@ export default function AccountingPage() {
 
             {/* ─── BANCOS ─── */}
             {group === 'bancos' && <BankingPanel tenantId={tenantId} canManage={isAdmin} />}
-
-            {group === 'gastos' && <ExpensesPanel tenantId={tenantId} canManage={isAdmin} />}
 
             {/* ─── CATÁLOGO DE CUENTAS ─── */}
             {group === 'catalogo' && (
