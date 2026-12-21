@@ -35,6 +35,7 @@ import { ExpensesModule } from './modules/expenses/expenses.module';
 import { RecurringPaymentsModule } from './modules/recurring-payments/recurring-payments.module';
 import { PurchaseCreditNotesModule } from './modules/purchase-credit-notes/purchase-credit-notes.module';
 import { PurchaseOrdersModule } from './modules/purchase-orders/purchase-orders.module';
+import { RecurringSalesModule } from './modules/recurring-sales/recurring-sales.module';
 import { TenantLicenseMiddleware } from './common/tenant-license.middleware';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { JwtAuthGuard, PermissionsGuard } from './common/auth.guard';
@@ -77,6 +78,7 @@ import { JwtAuthGuard, PermissionsGuard } from './common/auth.guard';
     RecurringPaymentsModule,
     PurchaseCreditNotesModule,
     PurchaseOrdersModule,
+    RecurringSalesModule,
   ],
   controllers: [AppController],
   providers: [

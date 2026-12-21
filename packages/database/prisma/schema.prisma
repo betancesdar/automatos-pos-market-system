@@ -85,6 +85,7 @@ model Tenant {
   purchaseCreditNotes PurchaseCreditNote[]
   purchaseOrders      PurchaseOrder[]
   receivedEcfs        ReceivedEcf[]
+  recurringSales      RecurringSale[]
 }
 
 model User {
@@ -181,7 +182,8 @@ model Product {
   supplierItems SupplierInvoiceItem[]
   stockMovements  StockMovement[]
   warehouseStocks WarehouseStock[]
-  purchaseOrderLines PurchaseOrderLine[]
+  purchaseOrderLines  PurchaseOrderLine[]
+  recurringSaleLines  RecurringSaleLine[]
 
   @@unique([barcode, tenantId])
   @@unique([sku, tenantId])
@@ -679,8 +681,9 @@ model Customer {
   notes       String?
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
-  quotes      Quote[]
-  creditSales CreditSale[]
+  quotes         Quote[]
+  creditSales    CreditSale[]
+  recurringSales RecurringSale[]
 
   @@index([tenantId, name])
   @@index([tenantId, docNumber])
@@ -1413,4 +1416,52 @@ model PurchaseOrderLine {
   total           Decimal       @default(0) @db.Decimal(14, 2)
 
   @@index([purchaseOrderId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Ventas Recurrentes (facturas recurrentes de ingresos)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model RecurringSale {
+  id              String               @id @default(uuid())
+  tenantId        String
+  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number          Int
+  customerId      String?
+  customer        Customer?            @relation(fields: [customerId], references: [id])
+  customerName    String?
+  ncfType         NcfType             @default(CONSUMIDOR_FINAL)
+  generateAs      String              @default("DRAFT") // DRAFT | PENDING_APPROVAL | RECEIVABLE
+  paymentTermDays Int?
+  startDate       DateTime
+  endDate         DateTime?
+  frequency       Int                 @default(1)
+  status          String              @default("ACTIVE") // ACTIVE | PAUSED | ENDED
+  notes           String?
+  terms           String?
+  observations    String?
+  subtotal        Decimal             @default(0) @db.Decimal(14,2)
+  discount        Decimal             @default(0) @db.Decimal(14,2)
+  tax             Decimal             @default(0) @db.Decimal(14,2)
+  total           Decimal             @default(0) @db.Decimal(14,2)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  lines           RecurringSaleLine[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status])
+}
+
+model RecurringSaleLine {
+  id               String        @id @default(uuid())
+  recurringSaleId  String
+  recurringSale    RecurringSale @relation(fields: [recurringSaleId], references: [id], onDelete: Cascade)
+  productId        String?
+  product          Product?      @relation(fields: [productId], references: [id])
+  description      String
+  quantity         Decimal       @default(1) @db.Decimal(14,4)
+  price            Decimal       @default(0) @db.Decimal(14,2)
+  discountPct      Decimal       @default(0) @db.Decimal(5,2)
+  taxRate          Decimal       @default(0) @db.Decimal(5,2)
+  subtotal         Decimal       @default(0) @db.Decimal(14,2)
 }

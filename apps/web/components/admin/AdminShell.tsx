@@ -22,7 +22,7 @@ const NAV: NavItem[] = [
   {
     label: 'Ingresos', icon: '📥', children: [
       { href: '/admin/sales', label: 'Facturas de venta' },
-      { label: 'Ventas recurrentes', soon: true },
+      { href: '/admin/sales/recurring', label: 'Ventas recurrentes' },
       { label: 'Pagos recibidos', soon: true },
       { label: 'Notas de crédito', soon: true },
       { label: 'Notas de débito', soon: true },
