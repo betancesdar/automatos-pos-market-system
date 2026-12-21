@@ -396,14 +396,29 @@ export class SuperadminService {
    */
   async deleteTenant(tenantId: string) {
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
-    if (!tenant) {
-      throw new NotFoundException('Tenant not found');
-    }
+    if (!tenant) throw new NotFoundException('Tenant not found');
 
-    // Prisma will handle cascading deletes based on schema relationships
-    await this.prisma.tenant.delete({
-      where: { id: tenantId },
-    });
+    // Step 1: clear all operational data (handles inter-model FK ordering)
+    await this.resetTenantData(tenantId);
+
+    // Step 2: delete remaining catalog/config in dependency-safe order
+    await this.prisma.$transaction(async (tx) => {
+      await tx.warehouseStock.deleteMany({ where: { tenantId } });
+      await tx.warehouse.deleteMany({ where: { tenantId } });
+      await tx.stockMovement.deleteMany({ where: { tenantId } });
+      await tx.product.deleteMany({ where: { tenantId } });
+      await tx.category.deleteMany({ where: { tenantId } });
+      await tx.zone.deleteMany({ where: { tenantId } });
+      await tx.supplier.deleteMany({ where: { tenantId } });
+      await tx.account.deleteMany({ where: { tenantId } });
+      await tx.customer.deleteMany({ where: { tenantId } });
+      await tx.documentTemplate.deleteMany({ where: { tenantId } });
+      await tx.nCFSequence.deleteMany({ where: { tenantId } });
+      await tx.user.deleteMany({ where: { tenantId } });
+    }, { timeout: 30_000 });
+
+    // Step 3: delete the tenant itself
+    await this.prisma.tenant.delete({ where: { id: tenantId } });
 
     return { success: true, message: 'Tenant deleted successfully' };
   }
