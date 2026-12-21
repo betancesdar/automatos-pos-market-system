@@ -80,6 +80,7 @@ model Tenant {
   creditNotes       CreditNote[]
   debitNotes        DebitNote[]
   bankAccounts      BankAccount[]
+  expenses          Expense[]
 }
 
 model User {
@@ -806,6 +807,7 @@ model Supplier {
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
   invoices  SupplierInvoice[]
+  expenses  Expense[]
 
   @@unique([tenantId, rnc])
   @@index([tenantId, name])
@@ -935,6 +937,7 @@ model Account {
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   lines           JournalLine[]
+  expenseLines    ExpenseLine[]
   initialBalance  InitialBalance?
 
   @@unique([tenantId, code])
@@ -959,6 +962,7 @@ enum JournalSourceType {
   PURCHASE
   CREDIT_PAYMENT
   SUPPLIER_PAYMENT
+  EXPENSE
   CASH
   MANUAL
 }
@@ -989,6 +993,57 @@ model JournalLine {
   credit         Decimal      @default(0) @db.Decimal(14, 2)
 
   @@index([journalEntryId])
+  @@index([accountId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Pagos y egresos: gastos operativos cargados directamente a cuentas contables.
+// Cada línea debita una cuenta de gasto/activo y el encabezado acredita la cta
+// bancaria (pago inmediato) o AP (a crédito). El asiento se crea en tiempo real.
+// ─────────────────────────────────────────────────────────────────────────────
+model Expense {
+  id            String        @id @default(uuid())
+  tenantId      String
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number        Int
+  type          String        @default("GASTO")       // GASTO | PAGO_DIRECTO | OTRO
+  supplierId    String?
+  supplier      Supplier?     @relation(fields: [supplierId], references: [id])
+  bankAccountId String?
+  bankAccount   BankAccount?  @relation(fields: [bankAccountId], references: [id])
+  date          DateTime
+  paymentMethod String?       // EFECTIVO | TRANSFERENCIA | CHEQUE | TARJETA | CREDITO
+  currency      String        @default("DOP")
+  notes         String?
+  comments      String?
+  status        String        @default("POSTED")      // DRAFT | POSTED | VOIDED
+  subtotal      Decimal       @default(0) @db.Decimal(14, 2)
+  tax           Decimal       @default(0) @db.Decimal(14, 2)
+  total         Decimal       @default(0) @db.Decimal(14, 2)
+  createdById   String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  lines         ExpenseLine[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, date])
+  @@index([tenantId, status])
+}
+
+model ExpenseLine {
+  id          String   @id @default(uuid())
+  expenseId   String
+  expense     Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  accountId   String
+  account     Account  @relation(fields: [accountId], references: [id])
+  description String?
+  amount      Decimal  @default(0) @db.Decimal(14, 2)
+  taxRate     Decimal  @default(0) @db.Decimal(5, 2)
+  quantity    Decimal  @default(1) @db.Decimal(10, 2)
+  total       Decimal  @default(0) @db.Decimal(14, 2)
+  createdAt   DateTime @default(now())
+
+  @@index([expenseId])
   @@index([accountId])
 }
 
@@ -1124,6 +1179,7 @@ model BankAccount {
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
   transactions       BankTransaction[]
+  expenses           Expense[]
 
   @@index([tenantId])
 }
