@@ -1231,21 +1231,31 @@ model CreditNoteApplication {
 // Notas de Débito — cargos adicionales que incrementan el cobro al cliente
 // ─────────────────────────────────────────────────────────────────────────────
 model DebitNote {
-  id          String          @id @default(uuid())
-  tenantId    String
-  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  number      Int
-  saleId      String?
-  customerId  String?
-  reason      String
-  status      String          @default("ISSUED") // ISSUED | APPLIED | CANCELLED
-  ncf         String?
-  total       Float
-  createdAt   DateTime        @default(now())
-  createdById String
-  items       DebitNoteItem[]
+  id              String          @id @default(uuid())
+  tenantId        String
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number          Int
+  saleId          String?
+  customerId      String?
+  reason          String          @default("")
+  status          String          @default("ISSUED") // ISSUED | APPLIED | CANCELLED
+  ncf             String?
+  ncfType         String?         @default("B03")
+  debitNoteType   String?         // INTERES | MORA | CARGO_ADICIONAL | AJUSTE | OTRO
+  date            DateTime?
+  subtotal        Decimal         @default(0) @db.Decimal(14, 2)
+  discount        Decimal         @default(0) @db.Decimal(14, 2)
+  tax             Decimal         @default(0) @db.Decimal(14, 2)
+  total           Decimal         @default(0) @db.Decimal(14, 2)
+  pendingAmount   Decimal         @default(0) @db.Decimal(14, 2)
+  notes           String?
+  currency        String          @default("DOP")
+  createdAt       DateTime        @default(now())
+  createdById     String
+  items           DebitNoteItem[]
 
   @@index([tenantId, createdAt])
+  @@index([tenantId, status])
 }
 
 model DebitNoteItem {
@@ -1254,9 +1264,12 @@ model DebitNoteItem {
   debitNote   DebitNote @relation(fields: [debitNoteId], references: [id], onDelete: Cascade)
   productId   String?
   description String
-  quantity    Int
-  unitPrice   Float
-  total       Float
+  reference   String?
+  quantity    Decimal   @default(1) @db.Decimal(14, 4)
+  unitPrice   Decimal   @default(0) @db.Decimal(14, 2)
+  discountPct Decimal   @default(0) @db.Decimal(5, 2)
+  taxRate     Decimal   @default(0) @db.Decimal(5, 2)
+  total       Decimal   @default(0) @db.Decimal(14, 2)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
