@@ -1156,21 +1156,33 @@ model FiscalReport {
 // Notas de Crédito — devoluciones y ajustes que reducen el cobro al cliente
 // ─────────────────────────────────────────────────────────────────────────────
 model CreditNote {
-  id          String           @id @default(uuid())
-  tenantId    String
-  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  number      Int
-  saleId      String?
-  customerId  String?
-  reason      String
-  status      String           @default("ISSUED") // ISSUED | APPLIED | CANCELLED
-  ncf         String?
-  total       Float
-  createdAt   DateTime         @default(now())
-  createdById String
-  items       CreditNoteItem[]
+  id              String                  @id @default(uuid())
+  tenantId        String
+  tenant          Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number          Int
+  saleId          String?
+  customerId      String?
+  reason          String                  @default("")
+  status          String                  @default("ISSUED") // ISSUED | APPLIED | CANCELLED
+  ncf             String?
+  ncfType         String?                 @default("B04")
+  creditNoteType  String?                 // DEVOLUCION | DESCUENTO | AJUSTE_PRECIO | OTRO
+  date            DateTime?
+  subtotal        Decimal                 @default(0) @db.Decimal(14, 2)
+  discount        Decimal                 @default(0) @db.Decimal(14, 2)
+  tax             Decimal                 @default(0) @db.Decimal(14, 2)
+  total           Decimal                 @default(0) @db.Decimal(14, 2)
+  pendingAmount   Decimal                 @default(0) @db.Decimal(14, 2)
+  notes           String?
+  currency        String                  @default("DOP")
+  createdAt       DateTime                @default(now())
+  createdById     String
+  items           CreditNoteItem[]
+  refunds         CreditNoteRefund[]
+  applications    CreditNoteApplication[]
 
   @@index([tenantId, createdAt])
+  @@index([tenantId, status])
 }
 
 model CreditNoteItem {
@@ -1179,9 +1191,40 @@ model CreditNoteItem {
   creditNote   CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
   productId    String?
   description  String
-  quantity     Int
-  unitPrice    Float
-  total        Float
+  reference    String?
+  quantity     Decimal    @default(1) @db.Decimal(14, 4)
+  unitPrice    Decimal    @default(0) @db.Decimal(14, 2)
+  discountPct  Decimal    @default(0) @db.Decimal(5, 2)
+  taxRate      Decimal    @default(0) @db.Decimal(5, 2)
+  total        Decimal    @default(0) @db.Decimal(14, 2)
+}
+
+model CreditNoteRefund {
+  id            String       @id @default(uuid())
+  creditNoteId  String
+  creditNote    CreditNote   @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+  bankAccountId String?
+  bankAccount   BankAccount? @relation(fields: [bankAccountId], references: [id])
+  date          DateTime
+  amount        Decimal      @db.Decimal(14, 2)
+  observations  String?
+  createdAt     DateTime     @default(now())
+
+  @@index([creditNoteId])
+}
+
+model CreditNoteApplication {
+  id           String     @id @default(uuid())
+  creditNoteId String
+  creditNote   CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+  creditSaleId String?
+  saleRef      String?
+  date         DateTime
+  amount       Decimal    @db.Decimal(14, 2)
+  observations String?
+  createdAt    DateTime   @default(now())
+
+  @@index([creditNoteId])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1294,11 +1337,12 @@ model BankAccount {
   isActive           Boolean               @default(true)
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
-  transactions        BankTransaction[]
-  expenses            Expense[]
-  recurringPayments   RecurringPayment[]
-  creditNoteRefunds   PurchaseCreditNoteRefund[]
-  receivedPayments    ReceivedPayment[]
+  transactions          BankTransaction[]
+  expenses              Expense[]
+  recurringPayments     RecurringPayment[]
+  creditNoteRefunds     PurchaseCreditNoteRefund[]
+  salesCreditNoteRefunds CreditNoteRefund[]
+  receivedPayments      ReceivedPayment[]
 
   @@index([tenantId])
 }

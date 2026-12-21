@@ -24,7 +24,7 @@ const NAV: NavItem[] = [
       { href: '/admin/sales', label: 'Facturas de venta' },
       { href: '/admin/sales/recurring', label: 'Ventas recurrentes' },
       { href: '/admin/sales/payments', label: 'Pagos recibidos' },
-      { label: 'Notas de crédito', soon: true },
+      { href: '/admin/sales/credit-notes', label: 'Notas de crédito' },
       { label: 'Notas de débito', soon: true },
       { href: '/admin/quotes', label: 'Cotizaciones' },
       { label: 'Conduces', soon: true },
