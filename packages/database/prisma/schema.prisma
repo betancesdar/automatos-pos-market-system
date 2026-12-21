@@ -79,9 +79,10 @@ model Tenant {
   fiscalReports     FiscalReport[]
   creditNotes       CreditNote[]
   debitNotes        DebitNote[]
-  bankAccounts      BankAccount[]
-  expenses          Expense[]
-  recurringPayments RecurringPayment[]
+  bankAccounts        BankAccount[]
+  expenses            Expense[]
+  recurringPayments   RecurringPayment[]
+  purchaseCreditNotes PurchaseCreditNote[]
 }
 
 model User {
@@ -807,8 +808,9 @@ model Supplier {
   active    Boolean           @default(true)
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
-  invoices  SupplierInvoice[]
-  expenses  Expense[]
+  invoices            SupplierInvoice[]
+  expenses            Expense[]
+  purchaseCreditNotes PurchaseCreditNote[]
 
   @@unique([tenantId, rnc])
   @@index([tenantId, name])
@@ -840,8 +842,9 @@ model SupplierInvoice {
   createdById   String
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
-  items         SupplierInvoiceItem[]
-  payments      SupplierPayment[]
+  items                SupplierInvoiceItem[]
+  payments             SupplierPayment[]
+  creditNoteApplications PurchaseCreditNoteApplication[]
 
   @@index([tenantId, date])
   @@index([supplierId])
@@ -1165,6 +1168,68 @@ model DebitNoteItem {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Notas de crédito de compras (proveedor devuelve dinero o reduce deuda)
+// ─────────────────────────────────────────────────────────────────────────────
+model PurchaseCreditNote {
+  id          String                      @id @default(uuid())
+  tenantId    String
+  tenant      Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number      Int
+  supplierId  String?
+  supplier    Supplier?                   @relation(fields: [supplierId], references: [id])
+  date        DateTime
+  notes       String?
+  status      String                      @default("ISSUED")  // ISSUED | APPLIED | CANCELLED
+  subtotal    Decimal                     @default(0) @db.Decimal(14, 2)
+  discount    Decimal                     @default(0) @db.Decimal(14, 2)
+  tax         Decimal                     @default(0) @db.Decimal(14, 2)
+  total       Decimal                     @default(0) @db.Decimal(14, 2)
+  createdById String?
+  createdAt   DateTime                    @default(now())
+  updatedAt   DateTime                    @updatedAt
+  lines       PurchaseCreditNoteLine[]
+  refunds     PurchaseCreditNoteRefund[]
+  applications PurchaseCreditNoteApplication[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, date])
+  @@index([tenantId, status])
+}
+
+model PurchaseCreditNoteLine {
+  id                   String              @id @default(uuid())
+  purchaseCreditNoteId String
+  purchaseCreditNote   PurchaseCreditNote  @relation(fields: [purchaseCreditNoteId], references: [id], onDelete: Cascade)
+  description          String
+  price                Decimal             @default(0) @db.Decimal(14, 2)
+  discountPct          Decimal             @default(0) @db.Decimal(5, 2)
+  taxRate              Decimal             @default(0) @db.Decimal(5, 2)
+  quantity             Decimal             @default(1) @db.Decimal(14, 4)
+  observations         String?
+  total                Decimal             @default(0) @db.Decimal(14, 2)
+}
+
+model PurchaseCreditNoteRefund {
+  id                   String              @id @default(uuid())
+  purchaseCreditNoteId String
+  purchaseCreditNote   PurchaseCreditNote  @relation(fields: [purchaseCreditNoteId], references: [id], onDelete: Cascade)
+  date                 DateTime
+  bankAccountId        String?
+  bankAccount          BankAccount?        @relation(fields: [bankAccountId], references: [id])
+  amount               Decimal             @default(0) @db.Decimal(14, 2)
+  observations         String?
+}
+
+model PurchaseCreditNoteApplication {
+  id                   String              @id @default(uuid())
+  purchaseCreditNoteId String
+  purchaseCreditNote   PurchaseCreditNote  @relation(fields: [purchaseCreditNoteId], references: [id], onDelete: Cascade)
+  supplierInvoiceId    String
+  supplierInvoice      SupplierInvoice     @relation(fields: [supplierInvoiceId], references: [id])
+  amount               Decimal             @default(0) @db.Decimal(14, 2)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Bancos y cajas — cuentas bancarias, efectivo y tarjetas, con sus movimientos
 // ─────────────────────────────────────────────────────────────────────────────
 model BankAccount {
@@ -1180,9 +1245,10 @@ model BankAccount {
   isActive           Boolean               @default(true)
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
-  transactions       BankTransaction[]
-  expenses           Expense[]
-  recurringPayments  RecurringPayment[]
+  transactions        BankTransaction[]
+  expenses            Expense[]
+  recurringPayments   RecurringPayment[]
+  creditNoteRefunds   PurchaseCreditNoteRefund[]
 
   @@index([tenantId])
 }
