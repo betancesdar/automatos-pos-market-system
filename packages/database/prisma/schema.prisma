@@ -79,6 +79,7 @@ model Tenant {
   fiscalReports     FiscalReport[]
   creditNotes       CreditNote[]
   debitNotes        DebitNote[]
+  bankAccounts      BankAccount[]
 }
 
 model User {
@@ -1104,4 +1105,48 @@ model DebitNoteItem {
   quantity    Int
   unitPrice   Float
   total       Float
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Bancos y cajas — cuentas bancarias, efectivo y tarjetas, con sus movimientos
+// ─────────────────────────────────────────────────────────────────────────────
+model BankAccount {
+  id                 String            @id @default(uuid())
+  tenantId           String
+  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name               String
+  type               String            // BANK | CASH | CREDIT_CARD
+  accountNumber      String?
+  description        String?
+  initialBalance     Decimal           @default(0) @db.Decimal(14, 2)
+  initialBalanceDate DateTime?
+  isActive           Boolean           @default(true)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  transactions       BankTransaction[]
+
+  @@index([tenantId])
+}
+
+model BankTransaction {
+  id               String      @id @default(uuid())
+  tenantId         String
+  bankAccountId    String
+  bankAccount      BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  type             String      // INCOME | EXPENSE | TRANSFER_IN | TRANSFER_OUT
+  amount           Decimal     @db.Decimal(14, 2)
+  date             DateTime
+  description      String?
+  reference        String?     // NCF, número de factura, etc.
+  counterparty     String?     // nombre del tercero
+  counterpartyId   String?     // RNC del tercero
+  isReconciled     Boolean     @default(false)
+  sourceType       String?     // SALE | PURCHASE | MANUAL | TRANSFER
+  sourceId         String?     // id del documento origen
+  transferPairId   String?     // id de la transacción espejo en la transferencia
+  createdById      String?
+  createdAt        DateTime    @default(now())
+
+  @@index([tenantId, bankAccountId])
+  @@index([tenantId, date])
 }
