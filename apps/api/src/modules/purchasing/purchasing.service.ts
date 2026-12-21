@@ -1,10 +1,11 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   Prisma,
   PaymentMethod,
   SupplierInvoiceStatus,
   StockMovementType,
+  JournalSourceType,
 } from '@prisma/client';
 import { AuditService, AuditActor } from '../../common/audit.module';
 import { buildSpreadsheet, readTabular, type SheetColumn } from '../../common/spreadsheet.util';
@@ -57,6 +58,8 @@ const INVOICE_INCLUDE = {
 
 @Injectable()
 export class PurchasingService {
+  private readonly logger = new Logger(PurchasingService.name);
+
   constructor(
     private prisma: PrismaService,
     private audit: AuditService,
@@ -287,6 +290,36 @@ export class PurchasingService {
         data: { balance: { increment: total } },
       });
 
+      // Real-time journal entry: Dr. INVENTORY + Dr. ITBIS_PAID, Cr. AP
+      try {
+        const mappings = await tx.accountMapping.findMany({ where: { tenantId } });
+        const acc = (role: string) => mappings.find((m) => m.role === role)?.accountId;
+        const apId = acc('AP');
+        const inventoryId = acc('INVENTORY');
+        const itbisPaidId = acc('ITBIS_PAID');
+        if (apId && inventoryId) {
+          const jLines: { accountId: string; debit: Prisma.Decimal; credit: Prisma.Decimal }[] = [
+            { accountId: inventoryId, debit: subtotal, credit: D(0) },
+            { accountId: apId, debit: D(0), credit: total },
+          ];
+          if (itbis.gt(0) && itbisPaidId) {
+            jLines.splice(1, 0, { accountId: itbisPaidId, debit: itbis, credit: D(0) });
+          }
+          await tx.journalEntry.create({
+            data: {
+              tenantId,
+              date,
+              memo: `Compra #${invoiceNumber}`,
+              sourceType: JournalSourceType.PURCHASE,
+              sourceId: invoice.id,
+              lines: { create: jLines },
+            },
+          });
+        }
+      } catch (err) {
+        this.logger.warn(`Journal entry for invoice ${invoice.id} failed: ${(err as Error).message}`);
+      }
+
       this.audit.log(actor, 'SUPPLIER_INVOICE_CREATE', tenantId, {
         invoiceId: invoice.id,
         supplierId: dto.supplierId,
@@ -342,6 +375,34 @@ export class PurchasingService {
         where: { id: invoice.supplierId },
         data: { balance: { decrement: amount } },
       });
+
+      // Real-time journal entry: Dr. AP, Cr. CASH/BANK
+      try {
+        const mappings = await tx.accountMapping.findMany({ where: { tenantId } });
+        const acc = (role: string) => mappings.find((m) => m.role === role)?.accountId;
+        const apId = acc('AP');
+        const cashId = dto.method === PaymentMethod.TRANSFER ? acc('BANK') : acc('CASH');
+        if (apId && cashId) {
+          await tx.journalEntry.create({
+            data: {
+              tenantId,
+              date: new Date(),
+              memo: `Pago a proveedor — factura #${invoice.invoiceNumber}`,
+              sourceType: JournalSourceType.SUPPLIER_PAYMENT,
+              sourceId: `${invoiceId}-${Date.now()}`,
+              lines: {
+                create: [
+                  { accountId: apId, debit: amount, credit: D(0) },
+                  { accountId: cashId, debit: D(0), credit: amount },
+                ],
+              },
+            },
+          });
+        }
+      } catch (err) {
+        this.logger.warn(`Journal entry for supplier payment on ${invoiceId} failed: ${(err as Error).message}`);
+      }
+
       this.audit.log(actor, 'SUPPLIER_PAYMENT', tenantId, {
         invoiceId,
         amount: amount.toFixed(2),

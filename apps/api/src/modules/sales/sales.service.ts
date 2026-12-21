@@ -1,8 +1,10 @@
 import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { NcfType, PaymentMethod, Prisma } from '@prisma/client';
+import { JournalSourceType, NcfType, PaymentMethod, Prisma } from '@prisma/client';
 import { buildSaleReceipt } from '../../common/escpos.util';
 import { EcfService } from '../ecf/ecf.service';
+
+const D = (n: Prisma.Decimal.Value) => new Prisma.Decimal(n);
 
 const ITBIS_RATE = 0.18;
 
@@ -315,6 +317,48 @@ export class SalesService {
         include: { items: { include: { product: true } }, tenant: true },
       });
 
+      // ── Asiento contable en tiempo real ──────────────────────────────────────
+      // Idempotente: si la venta ya tiene un asiento (p. ej. doble sync), se omite.
+      try {
+        const mappings = await tx.accountMapping.findMany({ where: { tenantId } });
+        const acc = (role: string) => mappings.find((m) => m.role === role)?.accountId;
+
+        const isCredit = paymentMethod === PaymentMethod.CREDIT;
+        const debitAccountId = isCredit ? acc('AR') : acc('CASH');
+        const income = parseFloat((total - itbis).toFixed(2));
+        const cogs = saleItemsData.reduce((s, it) => s + (it.cost ?? 0) * it.quantity, 0);
+
+        const jLines: { accountId: string; debit: Prisma.Decimal; credit: Prisma.Decimal }[] = [];
+        if (debitAccountId && total > 0)
+          jLines.push({ accountId: debitAccountId, debit: D(total), credit: D(0) });
+        if (acc('SALES_INCOME') && income > 0)
+          jLines.push({ accountId: acc('SALES_INCOME')!, debit: D(0), credit: D(income) });
+        if (acc('ITBIS_PAYABLE') && itbis > 0)
+          jLines.push({ accountId: acc('ITBIS_PAYABLE')!, debit: D(0), credit: D(itbis) });
+        if (acc('COGS') && cogs > 0)
+          jLines.push({ accountId: acc('COGS')!, debit: D(cogs), credit: D(0) });
+        if (acc('INVENTORY') && cogs > 0)
+          jLines.push({ accountId: acc('INVENTORY')!, debit: D(0), credit: D(cogs) });
+
+        if (jLines.length >= 2) {
+          const saleDate = opts.createdAtOverride ?? new Date();
+          await tx.journalEntry.create({
+            data: {
+              tenantId, date: saleDate,
+              memo: `Venta ${invoiceNumber}${ncf ? ' — ' + ncf : ''}`,
+              sourceType: JournalSourceType.SALE,
+              sourceId: sale.id,
+              lines: { create: jLines.map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit })) },
+            },
+          });
+        }
+      } catch (journalErr) {
+        // No revertir la venta si falla el asiento — se puede re-sincronizar
+        // con syncFromSources(). Registrar en log para que el contador lo vea.
+        this.logger.warn(`Journal entry failed for sale ${sale.id}: ${journalErr instanceof Error ? journalErr.message : journalErr}`);
+      }
+      // ─────────────────────────────────────────────────────────────────────────
+
     const receiptRaw = buildSaleReceipt(sale);
     return { sale, receiptRaw };
   }
@@ -396,15 +440,38 @@ export class SalesService {
         }
       }
 
-      return tx.sale.update({
+      const voided = await tx.sale.update({
         where: { id: sale.id },
-        data: {
-          status: 'VOIDED',
-          voidedAt: new Date(),
-          voidReason: reason,
-        },
+        data: { status: 'VOIDED', voidedAt: new Date(), voidReason: reason },
         include: { items: { include: { product: { select: { name: true } } } } },
       });
+
+      // Reversal journal entry (swaps debit↔credit of the original)
+      try {
+        const original = await tx.journalEntry.findUnique({
+          where: { tenantId_sourceType_sourceId: { tenantId, sourceType: JournalSourceType.SALE, sourceId: saleId } },
+          include: { lines: true },
+        });
+        if (original) {
+          await tx.journalEntry.create({
+            data: {
+              tenantId, date: new Date(),
+              memo: `Anulación venta ${sale.invoiceNumber ?? saleId.slice(0, 8)}`,
+              sourceType: JournalSourceType.SALE,
+              sourceId: `void-${saleId}`,
+              lines: {
+                create: original.lines.map((l) => ({
+                  accountId: l.accountId, debit: l.credit, credit: l.debit,
+                })),
+              },
+            },
+          });
+        }
+      } catch (journalErr) {
+        this.logger.warn(`Reversal journal failed for void ${saleId}: ${journalErr instanceof Error ? journalErr.message : journalErr}`);
+      }
+
+      return voided;
     });
   }
 }
