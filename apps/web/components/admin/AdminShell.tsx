@@ -35,7 +35,7 @@ const NAV: NavItem[] = [
       { href: '/admin/purchasing', label: 'Facturas de proveedores' },
       { href: '/admin/expenses', label: 'Pagos y gastos' },
       { href: '/admin/expenses/minor', label: 'Gastos menores' },
-      { label: 'Pagos recurrentes', soon: true },
+      { href: '/admin/expenses/recurring', label: 'Pagos recurrentes' },
       { label: 'Notas de crédito', soon: true },
       { label: 'Órdenes de compra', soon: true },
       { label: 'Recepción de comprobantes', soon: true },
@@ -81,7 +81,14 @@ export function AdminShell({
   const [collapsed, setCollapsed] = useState(false);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
 
-  const isActive = (href?: string) => !!href && (href === '/admin' ? pathname === '/admin' : pathname.startsWith((href.split('?')[0]) as string));
+  const isActive = (href?: string) => {
+    if (!href) return false;
+    const path = href.split('?')[0] ?? href;
+    if (path === '/admin') return pathname === '/admin';
+    // exact match, or one level deeper (e.g. /admin/sales/123) but not sibling sub-routes
+    const rest = pathname.slice(path.length);
+    return pathname === path || (rest.startsWith('/') && !rest.slice(1).includes('/'));
+  };
   const groupActive = (item: NavItem) => item.children?.some((c) => isActive(c.href)) ?? false;
 
   useEffect(() => {

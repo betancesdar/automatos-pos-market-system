@@ -81,6 +81,7 @@ model Tenant {
   debitNotes        DebitNote[]
   bankAccounts      BankAccount[]
   expenses          Expense[]
+  recurringPayments RecurringPayment[]
 }
 
 model User {
@@ -937,8 +938,9 @@ model Account {
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   lines           JournalLine[]
-  expenseLines    ExpenseLine[]
-  initialBalance  InitialBalance?
+  expenseLines           ExpenseLine[]
+  recurringPaymentLines  RecurringPaymentLine[]
+  initialBalance         InitialBalance?
 
   @@unique([tenantId, code])
   @@index([tenantId, type])
@@ -1166,22 +1168,68 @@ model DebitNoteItem {
 // Bancos y cajas — cuentas bancarias, efectivo y tarjetas, con sus movimientos
 // ─────────────────────────────────────────────────────────────────────────────
 model BankAccount {
-  id                 String            @id @default(uuid())
+  id                 String                @id @default(uuid())
   tenantId           String
-  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant             Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name               String
-  type               String            // BANK | CASH | CREDIT_CARD
+  type               String                // BANK | CASH | CREDIT_CARD
   accountNumber      String?
   description        String?
-  initialBalance     Decimal           @default(0) @db.Decimal(14, 2)
+  initialBalance     Decimal               @default(0) @db.Decimal(14, 2)
   initialBalanceDate DateTime?
-  isActive           Boolean           @default(true)
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
+  isActive           Boolean               @default(true)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
   transactions       BankTransaction[]
   expenses           Expense[]
+  recurringPayments  RecurringPayment[]
 
   @@index([tenantId])
+}
+
+model RecurringPayment {
+  id              String                 @id @default(uuid())
+  tenantId        String
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number          Int
+  numberType      String                 @default("GASTO")       // GASTO | NCF17 | MENOR
+  bankAccountId   String?
+  bankAccount     BankAccount?           @relation(fields: [bankAccountId], references: [id])
+  paymentMethod   String?                // EFECTIVO | TRANSFERENCIA | CHEQUE | TARJETA
+  notes           String?
+  contactType     String?                // SUPPLIER | CUSTOMER
+  contactId       String?
+  contactName     String?
+  startDate       DateTime
+  endDate         DateTime?
+  frequency       Int                    // repetir cada N meses
+  status          String                 @default("ACTIVE")      // ACTIVE | PAUSED | ENDED
+  subtotal        Decimal                @default(0) @db.Decimal(14, 2)
+  tax             Decimal                @default(0) @db.Decimal(14, 2)
+  total           Decimal                @default(0) @db.Decimal(14, 2)
+  createdById     String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  lines           RecurringPaymentLine[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status])
+  @@index([tenantId, startDate])
+}
+
+model RecurringPaymentLine {
+  id                 String           @id @default(uuid())
+  recurringPaymentId String
+  recurringPayment   RecurringPayment @relation(fields: [recurringPaymentId], references: [id], onDelete: Cascade)
+  accountId          String
+  account            Account          @relation(fields: [accountId], references: [id])
+  description        String?
+  price              Decimal          @default(0) @db.Decimal(14, 2)
+  taxRate            Decimal          @default(0) @db.Decimal(14, 2)
+  quantity           Decimal          @default(1) @db.Decimal(14, 4)
+  total              Decimal          @default(0) @db.Decimal(14, 2)
+
+  @@index([recurringPaymentId])
 }
 
 model BankTransaction {
