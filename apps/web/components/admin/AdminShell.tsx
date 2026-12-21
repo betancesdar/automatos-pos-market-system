@@ -27,7 +27,7 @@ const NAV: NavItem[] = [
       { href: '/admin/sales/credit-notes', label: 'Notas de crédito' },
       { href: '/admin/sales/debit-notes', label: 'Notas de débito' },
       { href: '/admin/quotes', label: 'Cotizaciones' },
-      { label: 'Conduces', soon: true },
+      { href: '/admin/sales/conduces', label: 'Conduces' },
     ],
   },
   {

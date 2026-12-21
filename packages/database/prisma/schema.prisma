@@ -36,6 +36,8 @@ model Tenant {
   // Atomic per-tenant credit/debit note counters
   creditNoteCounter Int   @default(0)
   debitNoteCounter  Int   @default(0)
+  // Atomic per-tenant conduce counter
+  conduceCounter    Int   @default(0)
   // PIN requerido para aprobar devoluciones y notas de crédito/débito desde el POS
   managerPin        String?
   // Thermal receipt configuration
@@ -79,6 +81,7 @@ model Tenant {
   fiscalReports     FiscalReport[]
   creditNotes       CreditNote[]
   debitNotes        DebitNote[]
+  conduces          Conduce[]
   bankAccounts        BankAccount[]
   expenses            Expense[]
   recurringPayments   RecurringPayment[]
@@ -686,6 +689,7 @@ model Customer {
   creditSales    CreditSale[]
   recurringSales   RecurringSale[]
   receivedPayments ReceivedPayment[]
+  conduces         Conduce[]
 
   @@index([tenantId, name])
   @@index([tenantId, docNumber])
@@ -1334,6 +1338,53 @@ model PurchaseCreditNoteApplication {
   supplierInvoiceId    String
   supplierInvoice      SupplierInvoice     @relation(fields: [supplierInvoiceId], references: [id])
   amount               Decimal             @default(0) @db.Decimal(14, 2)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Conduces — notas de entrega / órdenes de servicio
+// ─────────────────────────────────────────────────────────────────────────────
+model Conduce {
+  id          String        @id @default(uuid())
+  tenantId    String
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number      Int
+  docType     String        @default("CONDUCE") // CONDUCE | ORDEN_SERVICIO
+  customerId  String?
+  customer    Customer?     @relation(fields: [customerId], references: [id])
+  saleId      String?
+  invoiceRef  String?
+  date        DateTime      @default(now())
+  dueDate     DateTime?
+  status      String        @default("DRAFT") // DRAFT | SENT | DELIVERED | CANCELLED
+  notes       String?
+  terms       String?
+  subtotal    Decimal       @default(0) @db.Decimal(14, 2)
+  discount    Decimal       @default(0) @db.Decimal(14, 2)
+  tax         Decimal       @default(0) @db.Decimal(14, 2)
+  total       Decimal       @default(0) @db.Decimal(14, 2)
+  currency    String        @default("DOP")
+  createdById String
+  createdAt   DateTime      @default(now())
+  items       ConduceItem[]
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, status])
+}
+
+model ConduceItem {
+  id          String   @id @default(uuid())
+  conduceId   String
+  conduce     Conduce  @relation(fields: [conduceId], references: [id], onDelete: Cascade)
+  productId   String?
+  description String
+  sku         String?
+  unit        String?  @default("Und.")
+  quantity    Decimal  @default(1) @db.Decimal(14, 4)
+  unitPrice   Decimal  @default(0) @db.Decimal(14, 2)
+  discountPct Decimal  @default(0) @db.Decimal(5, 2)
+  taxRate     Decimal  @default(0) @db.Decimal(5, 2)
+  total       Decimal  @default(0) @db.Decimal(14, 2)
+  delivered   Boolean  @default(false)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
