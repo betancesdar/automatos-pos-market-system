@@ -11,7 +11,9 @@ type IncomeType = 'INVOICE' | 'OTHER';
 
 interface ReceivedPayment {
   id: string;
-  number: number;
+  source?: 'PAYMENT' | 'SALE';
+  reference?: string | null;
+  number?: number;
   type: string;
   customer?: { name: string } | null;
   customerName?: string | null;
@@ -22,6 +24,9 @@ interface ReceivedPayment {
   reconciled: boolean;
   description?: string | null;
   creditSaleId?: string | null;
+  invoiceNumber?: string | null;
+  ncf?: string | null;
+  paymentMethod?: string | null;
 }
 
 interface CreditSalePending {
@@ -61,7 +66,7 @@ export function ReceivedPaymentsPanel({ tenantId, canManage }: Props) {
       const qs = new URLSearchParams({ page: String(page) });
       if (search) qs.set('search', search);
       const res = await apiFetch<{ data: ReceivedPayment[]; total: number }>(
-        `/received-payments?${qs}`, tenantId,
+        `/received-payments/income?${qs}`, tenantId,
       );
       setPayments(res.data ?? []);
       setTotal(res.total ?? 0);
@@ -220,16 +225,18 @@ export function ReceivedPaymentsPanel({ tenantId, canManage }: Props) {
                 {payments.map(p => (
                   <tr key={p.id} className={trClass}>
                     <td className="px-3"><input type="checkbox" className="rounded" /></td>
-                    <td className={tdClass + ' font-mono text-sm'}>{padNum(p.number)}</td>
+                    <td className={tdClass + ' font-mono text-sm'}>{p.reference ?? (p.number ? padNum(p.number) : '—')}</td>
                     <td className={tdClass}>
                       {p.customer?.name ?? p.customerName ?? (
                         <span className="text-slate-400">Sin cliente</span>
                       )}
                     </td>
                     <td className={tdClass + ' max-w-[180px] truncate text-sm text-slate-500'}>
-                      {p.type === 'INVOICE'
-                        ? `Facturas: ${(p.creditSaleId ?? '').slice(0, 12)}...`
-                        : ((p.description ?? '').slice(0, 30) + ((p.description?.length ?? 0) > 30 ? '...' : ''))}
+                      {p.source === 'SALE'
+                        ? (p.description ?? `Factura ${p.invoiceNumber ?? ''}`)
+                        : p.type === 'INVOICE'
+                          ? `Crédito: ${(p.creditSaleId ?? '').slice(0, 8)}...`
+                          : ((p.description ?? '').slice(0, 30) + ((p.description?.length ?? 0) > 30 ? '...' : ''))}
                     </td>
                     <td className={tdClass + ' text-sm text-slate-500'}>{fmtDate(p.createdAt)}</td>
                     <td className={tdClass + ' text-sm text-slate-500'}>

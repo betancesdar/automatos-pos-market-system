@@ -21,6 +21,16 @@ export class ReceivedPaymentsController {
   }
 
   @RequirePermissions('sales.view')
+  @Get('income')
+  listIncome(
+    @TenantId() tenantId: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+  ) {
+    return this.svc.listIncome(tenantId, { search, page: page ? parseInt(page) : 1 });
+  }
+
+  @RequirePermissions('sales.view')
   @Get()
   list(
     @TenantId() tenantId: string,

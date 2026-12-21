@@ -169,6 +169,83 @@ export class ReceivedPaymentsService {
     });
   }
 
+  /** Unified income list: ReceivedPayments + direct (non-credit) paid Sales */
+  async listIncome(tenantId: string, filters: { search?: string; page?: number } = {}) {
+    const page = filters.page ?? 1;
+    const perPage = 20;
+
+    const [payments, sales] = await Promise.all([
+      this.prisma.receivedPayment.findMany({
+        where: { tenantId },
+        include: { customer: { select: { id: true, name: true } }, bankAccount: { select: { id: true, name: true, type: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+      }),
+      this.prisma.sale.findMany({
+        where: { tenantId, status: { not: 'VOIDED' }, paymentMethod: { not: 'CREDIT' } },
+        select: { id: true, invoiceNumber: true, ncf: true, clientName: true, paymentMethod: true, total: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+      }),
+    ]);
+
+    const normalizedPayments = payments.map((p) => ({
+      id: p.id,
+      source: 'PAYMENT' as const,
+      reference: `PR-${String(p.number).padStart(6, '0')}`,
+      type: p.type,
+      customer: p.customer,
+      customerName: p.customerName,
+      bankAccount: p.bankAccount,
+      date: p.date.toISOString(),
+      createdAt: p.createdAt.toISOString(),
+      amount: p.amount.toString(),
+      reconciled: p.reconciled,
+      description: p.description,
+      creditSaleId: p.creditSaleId,
+      paymentMethod: p.paymentMethod,
+      invoiceNumber: null as string | null,
+      ncf: null as string | null,
+    }));
+
+    const normalizedSales = sales.map((s) => ({
+      id: s.id,
+      source: 'SALE' as const,
+      reference: s.invoiceNumber ? `F-${s.invoiceNumber}` : 'Venta',
+      type: 'INVOICE' as const,
+      customer: null as null,
+      customerName: s.clientName,
+      bankAccount: null as null,
+      date: s.createdAt.toISOString(),
+      createdAt: s.createdAt.toISOString(),
+      amount: s.total.toString(),
+      reconciled: true,
+      description: `Factura ${s.invoiceNumber ?? ''}${s.ncf ? ' — ' + s.ncf : ''}`.trim(),
+      creditSaleId: null as null,
+      paymentMethod: s.paymentMethod,
+      invoiceNumber: s.invoiceNumber,
+      ncf: s.ncf,
+    }));
+
+    let all = [...normalizedPayments, ...normalizedSales];
+    all.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    if (filters.search) {
+      const q = filters.search.toLowerCase();
+      all = all.filter(
+        (e) =>
+          (e.customerName ?? '').toLowerCase().includes(q) ||
+          (e.reference ?? '').toLowerCase().includes(q) ||
+          (e.invoiceNumber ?? '').toLowerCase().includes(q),
+      );
+    }
+
+    const total = all.length;
+    const skip = (page - 1) * perPage;
+    const data = all.slice(skip, skip + perPage);
+    return { data, total, page };
+  }
+
   async remove(tenantId: string, id: string) {
     const rp = await this.prisma.receivedPayment.findFirst({ where: { id, tenantId } });
     if (!rp) throw new NotFoundException('Pago recibido no encontrado');
