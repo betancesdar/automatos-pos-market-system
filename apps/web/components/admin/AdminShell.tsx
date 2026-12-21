@@ -37,7 +37,7 @@ const NAV: NavItem[] = [
       { href: '/admin/expenses/minor', label: 'Gastos menores' },
       { href: '/admin/expenses/recurring', label: 'Pagos recurrentes' },
       { href: '/admin/purchasing/credit-notes', label: 'Notas de crédito' },
-      { label: 'Órdenes de compra', soon: true },
+      { href: '/admin/purchasing/orders', label: 'Órdenes de compra' },
       { label: 'Recepción de comprobantes', soon: true },
     ],
   },
