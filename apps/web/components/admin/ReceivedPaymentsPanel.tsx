@@ -98,20 +98,24 @@ export function ReceivedPaymentsPanel({ tenantId, canManage }: Props) {
 
   const openNew = async () => {
     if (!tenantId) return;
-    const [custRes, baRes, numRes] = await Promise.all([
-      apiFetch<Customer[]>('/customers', tenantId),
-      apiFetch<BankAccount[]>('/banks/accounts', tenantId),
-      apiFetch<{ number: number }>('/received-payments/next-number', tenantId),
-    ]);
-    setCustomers(Array.isArray(custRes) ? custRes : []);
-    setBankAccounts(Array.isArray(baRes) ? baRes : []);
-    setNextNum(numRes.number ?? 1);
-    setIncomeType('INVOICE');
-    setCustomerId(''); setBankAccountId(''); setPaymentMethod('CASH');
-    setDate(new Date().toISOString().split('T')[0]);
-    setNotes(''); setDescription(''); setAmount('');
-    setPendingInvoices([]); setSelectedInvoice(null); setApplyAmount('');
-    setView('new');
+    try {
+      const [custRes, baRes, numRes] = await Promise.all([
+        apiFetch<Customer[]>('/customers', tenantId),
+        apiFetch<BankAccount[]>('/banks', tenantId),
+        apiFetch<{ number: number }>('/received-payments/next-number', tenantId),
+      ]);
+      setCustomers(Array.isArray(custRes) ? custRes : []);
+      setBankAccounts(Array.isArray(baRes) ? baRes : []);
+      setNextNum(numRes.number ?? 1);
+      setIncomeType('INVOICE');
+      setCustomerId(''); setBankAccountId(''); setPaymentMethod('CASH');
+      setDate(new Date().toISOString().split('T')[0]);
+      setNotes(''); setDescription(''); setAmount('');
+      setPendingInvoices([]); setSelectedInvoice(null); setApplyAmount('');
+      setView('new');
+    } catch (e) {
+      alert(`Error al cargar el formulario: ${e instanceof Error ? e.message : e}`);
+    }
   };
 
   useEffect(() => {

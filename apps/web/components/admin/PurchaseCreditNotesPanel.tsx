@@ -88,7 +88,7 @@ export function PurchaseCreditNotesPanel({ tenantId, canManage }: { tenantId: st
     try {
       const [sups, bks, num] = await Promise.all([
         apiFetch<Supplier[]>('/purchasing/suppliers', tenantId),
-        apiFetch<BankAccount[]>('/banks/accounts', tenantId),
+        apiFetch<BankAccount[]>('/banks', tenantId),
         apiFetch<{ next: number }>('/purchase-credit-notes/next-number', tenantId),
       ]);
       setSuppliers(Array.isArray(sups) ? sups : []);

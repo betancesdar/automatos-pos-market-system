@@ -93,7 +93,7 @@ export function MinorExpensesPanel({ tenantId, canManage }: { tenantId: string; 
     try {
       const [accs, bks, num] = await Promise.all([
         apiFetch<Account[]>(`/accounting/accounts`, tenantId),
-        apiFetch<BankAccount[]>(`/banks/accounts`, tenantId),
+        apiFetch<BankAccount[]>('/banks', tenantId),
         apiFetch<{ next: number }>(`/expenses/next-number`, tenantId),
       ]);
       setAccounts(Array.isArray(accs) ? accs : []);

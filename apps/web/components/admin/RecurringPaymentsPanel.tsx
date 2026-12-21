@@ -120,7 +120,7 @@ export function RecurringPaymentsPanel({ tenantId, canManage }: { tenantId: stri
     try {
       const [accs, bks, suppliers, customers, num] = await Promise.all([
         apiFetch<Account[]>('/accounting/accounts', tenantId),
-        apiFetch<BankAccount[]>('/banks/accounts', tenantId),
+        apiFetch<BankAccount[]>('/banks', tenantId),
         apiFetch<{ id: string; name: string; rnc?: string | null }[]>('/purchasing/suppliers', tenantId),
         apiFetch<{ id: string; name: string }[]>('/customers', tenantId),
         apiFetch<{ next: number }>('/recurring-payments/next-number', tenantId),
