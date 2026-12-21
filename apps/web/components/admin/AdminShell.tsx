@@ -34,7 +34,7 @@ const NAV: NavItem[] = [
     label: 'Compras', icon: '🛒', children: [
       { href: '/admin/purchasing', label: 'Facturas de proveedores' },
       { href: '/admin/expenses', label: 'Pagos y gastos' },
-      { label: 'Gastos menores', soon: true },
+      { href: '/admin/expenses/minor', label: 'Gastos menores' },
       { label: 'Pagos recurrentes', soon: true },
       { label: 'Notas de crédito', soon: true },
       { label: 'Órdenes de compra', soon: true },
