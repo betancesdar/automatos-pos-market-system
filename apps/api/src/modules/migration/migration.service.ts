@@ -28,6 +28,18 @@ export interface ImportResult {
   errors: string[];
 }
 
+export interface FieldChange { field: string; label: string; from: string | number; to: string | number }
+
+export interface DeltaRecord { name: string; sku?: string | null; changes: FieldChange[] }
+
+export interface DeltaPreviewResult {
+  toCreate: number;
+  toUpdate: number;
+  unchanged: number;
+  skipped: number;
+  sampleUpdated: DeltaRecord[]; // up to 10 sample records with diffs
+}
+
 // Deterministic semantic mappings for FoxPro → Automatos
 const PRODUCTS_MAPPING: Record<string, string> = {
   PROD_CODIG: 'sku',
@@ -208,6 +220,126 @@ export class MigrationService {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         if (result.errors.length < 20) result.errors.push(msg);
+      }
+    }
+    return result;
+  }
+
+  async deltaPreviewProducts(tenantId: string, buf: Buffer, mapping: FieldMapping[]): Promise<DeltaPreviewResult> {
+    const result: DeltaPreviewResult = { toCreate: 0, toUpdate: 0, unchanged: 0, skipped: 0, sampleUpdated: [] };
+    const fieldMap = new Map(mapping.map((m) => [m.dbfField, m.targetField]));
+
+    const rows: DbfRow[] = [];
+    for (const row of readDbfBuffer(buf)) rows.push(row);
+
+    for (const row of rows) {
+      const get = (target: string) => {
+        const field = [...fieldMap.entries()].find(([, t]) => t === target)?.[0];
+        return field ? row[field] : undefined;
+      };
+
+      const name = S(get('name'));
+      if (!name) { result.skipped++; continue; }
+
+      const sku = S(get('sku')) || undefined;
+      const barcode = S(get('barcode')).replace(/\s/g, '').slice(0, 30) || undefined;
+      const newStock = Math.round(NUM(get('stock')));
+      const newPrice = NUM(get('price'));
+      const newCost = NUM(get('cost'));
+
+      let existing: { name: string; sku?: string | null; stock: number; price: number; cost: number } | null = null;
+
+      if (sku) {
+        existing = await this.prisma.product.findUnique({
+          where: { sku_tenantId: { sku, tenantId } },
+          select: { name: true, sku: true, stock: true, price: true, cost: true },
+        });
+      } else if (barcode) {
+        existing = await this.prisma.product.findUnique({
+          where: { barcode_tenantId: { barcode, tenantId } },
+          select: { name: true, sku: true, stock: true, price: true, cost: true },
+        });
+      } else {
+        existing = await this.prisma.product.findFirst({
+          where: { tenantId, name },
+          select: { name: true, sku: true, stock: true, price: true, cost: true },
+        });
+      }
+
+      if (!existing) {
+        result.toCreate++;
+      } else {
+        const changes: FieldChange[] = [];
+        if (Math.abs(existing.stock - newStock) > 0)
+          changes.push({ field: 'stock', label: 'Stock', from: existing.stock, to: newStock });
+        if (Math.abs(existing.price - newPrice) > 0.001)
+          changes.push({ field: 'price', label: 'Precio', from: +existing.price.toFixed(2), to: +newPrice.toFixed(2) });
+        if (Math.abs(existing.cost - newCost) > 0.001)
+          changes.push({ field: 'cost', label: 'Costo', from: +existing.cost.toFixed(2), to: +newCost.toFixed(2) });
+
+        if (changes.length > 0) {
+          result.toUpdate++;
+          if (result.sampleUpdated.length < 10)
+            result.sampleUpdated.push({ name: existing.name, sku: existing.sku, changes });
+        } else {
+          result.unchanged++;
+        }
+      }
+    }
+    return result;
+  }
+
+  async deltaPreviewCustomers(tenantId: string, buf: Buffer, mapping: FieldMapping[]): Promise<DeltaPreviewResult> {
+    const result: DeltaPreviewResult = { toCreate: 0, toUpdate: 0, unchanged: 0, skipped: 0, sampleUpdated: [] };
+    const fieldMap = new Map(mapping.map((m) => [m.dbfField, m.targetField]));
+
+    const rows: DbfRow[] = [];
+    for (const row of readDbfBuffer(buf)) rows.push(row);
+
+    for (const row of rows) {
+      const get = (target: string) => {
+        const field = [...fieldMap.entries()].find(([, t]) => t === target)?.[0];
+        return field ? row[field] : undefined;
+      };
+
+      const name = S(get('name'));
+      if (!name) { result.skipped++; continue; }
+
+      const docNumber = S(get('docNumber')).replace(/\D/g, '') || null;
+      const newBalance = NUM(get('balance'));
+      const newCreditLimit = NUM(get('creditLimit'));
+
+      let existing: { name: string; balance: { toNumber(): number }; creditLimit: { toNumber(): number } } | null = null;
+      if (docNumber) {
+        existing = await this.prisma.customer.findFirst({
+          where: { tenantId, docNumber },
+          select: { name: true, balance: true, creditLimit: true },
+        });
+      } else {
+        existing = await this.prisma.customer.findFirst({
+          where: { tenantId, name },
+          select: { name: true, balance: true, creditLimit: true },
+        });
+      }
+
+      if (!existing) {
+        result.toCreate++;
+      } else {
+        const exBal = existing.balance.toNumber();
+        const exCL = existing.creditLimit.toNumber();
+        const changes: FieldChange[] = [];
+        if (Math.abs(exBal - newBalance) > 0.001)
+          changes.push({ field: 'balance', label: 'Balance', from: +exBal.toFixed(2), to: +newBalance.toFixed(2) });
+        if (Math.abs(exCL - newCreditLimit) > 0.001)
+          changes.push({ field: 'creditLimit', label: 'Límite crédito', from: +exCL.toFixed(2), to: +newCreditLimit.toFixed(2) });
+
+        if (changes.length > 0) {
+          result.toUpdate++;
+          if (result.sampleUpdated.length < 10)
+            result.sampleUpdated.push({ name: existing.name, changes });
+        } else {
+          result.unchanged++;
+        }
       }
     }
     return result;

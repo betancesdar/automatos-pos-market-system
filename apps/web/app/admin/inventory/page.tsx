@@ -7,6 +7,7 @@ import { formatCurrency } from '../../../lib/format';
 import { AdminShell, Card } from '../../../components/admin/AdminShell';
 import { Pill, DataTable, type Column, Drawer, Field, inputClass } from '../../../components/ui';
 import { ImportInventoryModal } from '../../../components/admin/ImportInventoryModal';
+import { apiUpload } from '../../../lib/api';
 import type { Category } from '../../../lib/pos-types';
 
 type ProductType = 'PRODUCT' | 'SERVICE' | 'COMBO';
@@ -42,7 +43,7 @@ interface Warehouse { id: string; name: string; description?: string | null; add
 
 interface WarehouseStock { id: string; warehouseId: string; productId: string; quantity: number; product: { id: string; name: string; sku?: string | null; barcode?: string | null; brand?: string | null } }
 
-type InvTab = 'products' | 'categories' | 'zones' | 'warehouses';
+type InvTab = 'products' | 'categories' | 'zones' | 'warehouses' | 'importacion';
 
 interface ProductForm {
   id: string;
@@ -427,7 +428,7 @@ export default function InventoryPage() {
     >
       {/* Tab switch */}
       <div className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:w-fit">
-        {([['products', '📦 Productos'], ['categories', '🏷️ Categorías'], ['zones', '📍 Zonas'], ['warehouses', '🏭 Almacenes']] as [InvTab, string][]).map(([id, label]) => (
+        {([['products', '📦 Productos'], ['categories', '🏷️ Categorías'], ['zones', '📍 Zonas'], ['warehouses', '🏭 Almacenes'], ['importacion', '📥 Importación']] as [InvTab, string][]).map(([id, label]) => (
           <button
             key={id}
             onClick={() => setTab(id)}
@@ -622,6 +623,8 @@ export default function InventoryPage() {
           </div>
         </section>
       )}
+
+      {tab === 'importacion' && <ImportacionTab tenantId={tenantId} />}
 
       {/* Warehouse form drawer */}
       <Drawer
@@ -1097,5 +1100,320 @@ function ProductFormModal({
         </div>
       </div>
     </div>
+  );
+}
+
+// ── ImportacionTab ─────────────────────────────────────────────────────────────
+
+type MigrationType = 'products' | 'customers';
+type ImpStep = 'select' | 'preview' | 'delta' | 'importing' | 'done';
+
+interface FieldMapping { dbfField: string; targetField: string | null }
+interface PreviewResult {
+  type: MigrationType; totalRecords: number; fields: string[];
+  mapping: FieldMapping[]; sample: Record<string, string | number | boolean | null>[];
+}
+interface FieldChange { field: string; label: string; from: string | number; to: string | number }
+interface DeltaRecord { name: string; sku?: string | null; changes: FieldChange[] }
+interface DeltaPreviewResult {
+  toCreate: number; toUpdate: number; unchanged: number; skipped: number;
+  sampleUpdated: DeltaRecord[];
+}
+interface ImportResult { created: number; updated: number; skipped: number; errors: string[] }
+
+const PRODUCTS_TARGETS = [
+  { value: 'name', label: 'Nombre' }, { value: 'sku', label: 'SKU / Código' },
+  { value: 'brand', label: 'Marca' }, { value: 'barcode', label: 'Código de barras' },
+  { value: 'price', label: 'Precio de venta' }, { value: 'cost', label: 'Costo' },
+  { value: 'stock', label: 'Stock actual' }, { value: 'quantityMin', label: 'Stock mínimo' },
+  { value: 'quantityMax', label: 'Stock máximo' }, { value: 'category', label: 'Categoría' },
+  { value: 'zone', label: 'Zona/Ubicación' }, { value: 'uom', label: 'Unidad de medida' },
+  { value: 'applyItbis', label: 'Aplica ITBIS (S/N)' }, { value: 'createdAt', label: 'Fecha de entrada' },
+];
+const CUSTOMERS_TARGETS = [
+  { value: 'name', label: 'Nombre' }, { value: 'docNumber', label: 'Cédula / RNC' },
+  { value: 'phone', label: 'Teléfono' }, { value: 'address', label: 'Dirección' },
+  { value: 'creditLimit', label: 'Límite de crédito' }, { value: 'balance', label: 'Balance pendiente' },
+];
+
+function ImportacionTab({ tenantId }: { tenantId: string }) {
+  const [migrationType, setMigrationType] = useState<MigrationType>('products');
+  const [step, setStep] = useState<ImpStep>('select');
+  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [delta, setDelta] = useState<DeltaPreviewResult | null>(null);
+  const [mapping, setMapping] = useState<FieldMapping[]>([]);
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+
+  const targets = migrationType === 'products' ? PRODUCTS_TARGETS : CUSTOMERS_TARGETS;
+
+  const handleFileSelect = async (file: File) => {
+    setSelectedFile(file); setError(''); setBusy(true);
+    try {
+      const fd = new FormData(); fd.append('file', file);
+      const data = await apiUpload<PreviewResult>(`/migration/preview/${migrationType}`, tenantId, fd);
+      setPreview(data); setMapping(data.mapping); setStep('preview');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Error al leer el archivo'); }
+    finally { setBusy(false); }
+  };
+
+  const handleDeltaPreview = async () => {
+    if (!selectedFile) return;
+    setBusy(true); setError('');
+    try {
+      const fd = new FormData(); fd.append('file', selectedFile); fd.append('mapping', JSON.stringify(mapping));
+      const data = await apiUpload<DeltaPreviewResult>(`/migration/delta/${migrationType}`, tenantId, fd);
+      setDelta(data); setStep('delta');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Error analizando cambios'); }
+    finally { setBusy(false); }
+  };
+
+  const handleImport = async () => {
+    if (!selectedFile) return;
+    setBusy(true); setStep('importing'); setError('');
+    try {
+      const fd = new FormData(); fd.append('file', selectedFile); fd.append('mapping', JSON.stringify(mapping));
+      const data = await apiUpload<ImportResult>(`/migration/import/${migrationType}`, tenantId, fd);
+      setResult(data); setStep('done');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error durante la importación');
+      setStep('delta');
+    } finally { setBusy(false); }
+  };
+
+  const reset = () => {
+    setStep('select'); setPreview(null); setDelta(null); setMapping([]); setResult(null);
+    setError(''); setSelectedFile(null);
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
+  return (
+    <section className="max-w-4xl space-y-6">
+      <div>
+        <h2 className="text-base font-bold text-slate-900">Importación desde FoxPro / DBF</h2>
+        <p className="text-sm text-slate-500">Importa o actualiza productos y clientes desde archivos .DBF del sistema anterior. Puedes reimportar cuando tengas datos más recientes — el sistema solo actualiza lo que cambió.</p>
+      </div>
+
+      {/* Step: select */}
+      {step === 'select' && (
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-700 mb-3">¿Qué deseas importar?</h3>
+            <div className="grid grid-cols-2 gap-3">
+              {(['products', 'customers'] as MigrationType[]).map((t) => (
+                <button key={t} onClick={() => setMigrationType(t)}
+                  className={`flex flex-col items-center gap-2 rounded-xl border-2 p-5 text-sm font-semibold transition-all ${migrationType === t ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600 hover:border-slate-300'}`}>
+                  <span className="text-3xl">{t === 'products' ? '📦' : '👥'}</span>
+                  <span>{t === 'products' ? 'Productos (INV_PRODUCTOS.DBF)' : 'Clientes (CXC_CLIENTES.DBF)'}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div
+            className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-10 text-center transition hover:border-indigo-400 hover:bg-indigo-50"
+            onClick={() => fileRef.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) handleFileSelect(f); }}
+          >
+            <span className="text-4xl">📂</span>
+            <p className="text-sm font-medium text-slate-700">Haz clic o arrastra el archivo <code className="rounded bg-slate-200 px-1 text-xs">.DBF</code> aquí</p>
+            <p className="text-xs text-slate-500">Máximo 50 MB · Solo archivos .DBF de Visual FoxPro</p>
+            <input ref={fileRef} type="file" accept=".dbf,.DBF" className="hidden"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFileSelect(f); }} />
+          </div>
+
+          {busy && <div className="flex items-center gap-2 text-sm text-slate-600"><span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />Analizando archivo…</div>}
+          {error && <p className="text-sm text-red-600">{error}</p>}
+        </div>
+      )}
+
+      {/* Step: preview mapping */}
+      {step === 'preview' && preview && (
+        <>
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="mb-4 flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Mapeo de columnas</h3>
+                <p className="text-xs text-slate-500"><strong>{preview.totalRecords.toLocaleString('es-DO')}</strong> registros encontrados · Revisa el mapeo y ajusta si es necesario.</p>
+              </div>
+              <button onClick={reset} className="text-xs text-slate-400 hover:text-slate-600">← Cambiar archivo</button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="border-b border-slate-100">
+                  <th className="pb-2 pr-4 text-left text-xs font-semibold text-slate-500 uppercase">Campo DBF</th>
+                  <th className="pb-2 text-left text-xs font-semibold text-slate-500 uppercase">Mapea a</th>
+                </tr></thead>
+                <tbody className="divide-y divide-slate-50">
+                  {mapping.map((m, i) => (
+                    <tr key={m.dbfField} className="hover:bg-slate-50">
+                      <td className="py-2 pr-4 font-mono text-xs text-slate-600">{m.dbfField}</td>
+                      <td className="py-1.5">
+                        <select value={m.targetField ?? ''} onChange={(e) => setMapping((prev) => prev.map((x, j) => j === i ? { ...x, targetField: e.target.value || null } : x))}
+                          className="rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-indigo-400 focus:outline-none">
+                          <option value="">— Ignorar —</option>
+                          {targets.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {preview.sample.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h3 className="mb-3 text-sm font-bold text-slate-900">Muestra (primeros {Math.min(preview.sample.length, 5)} registros)</h3>
+              <div className="overflow-x-auto text-xs">
+                <table className="w-full"><thead><tr className="border-b border-slate-100">
+                  {preview.fields.slice(0, 12).map((f) => <th key={f} className="pb-1.5 pr-3 text-left font-semibold text-slate-500">{f}</th>)}
+                </tr></thead>
+                <tbody className="divide-y divide-slate-50">
+                  {preview.sample.slice(0, 5).map((row, i) => (
+                    <tr key={i} className="hover:bg-slate-50">
+                      {preview.fields.slice(0, 12).map((f) => (
+                        <td key={f} className="py-1.5 pr-3 font-mono text-slate-600 max-w-28 truncate">{String(row[f] ?? '')}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody></table>
+              </div>
+            </div>
+          )}
+
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <div className="flex gap-3">
+            <button onClick={handleDeltaPreview} disabled={busy}
+              className="rounded-lg bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50">
+              {busy ? 'Analizando…' : 'Ver qué cambiará →'}
+            </button>
+            <button onClick={reset} className="rounded-lg border border-slate-300 px-6 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Cancelar</button>
+          </div>
+        </>
+      )}
+
+      {/* Step: delta preview */}
+      {step === 'delta' && delta && (
+        <>
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Vista previa de cambios</h3>
+                <p className="text-xs text-slate-500">Esto es lo que pasará cuando confirmes la importación. No se ha guardado nada todavía.</p>
+              </div>
+              <button onClick={() => setStep('preview')} className="text-xs text-slate-400 hover:text-slate-600">← Ajustar mapeo</button>
+            </div>
+
+            {/* Summary pills */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center">
+                <div className="text-2xl font-bold text-emerald-600">{delta.toCreate.toLocaleString('es-DO')}</div>
+                <div className="text-xs text-emerald-700 mt-1 font-medium">➕ Nuevos</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Se crearán</div>
+              </div>
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-center">
+                <div className="text-2xl font-bold text-blue-600">{delta.toUpdate.toLocaleString('es-DO')}</div>
+                <div className="text-xs text-blue-700 mt-1 font-medium">🔄 Actualizados</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Tienen cambios</div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
+                <div className="text-2xl font-bold text-slate-500">{delta.unchanged.toLocaleString('es-DO')}</div>
+                <div className="text-xs text-slate-600 mt-1 font-medium">✓ Sin cambios</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Idénticos</div>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-center">
+                <div className="text-2xl font-bold text-amber-600">{delta.skipped.toLocaleString('es-DO')}</div>
+                <div className="text-xs text-amber-700 mt-1 font-medium">⚠ Omitidos</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Sin nombre/clave</div>
+              </div>
+            </div>
+
+            {/* Sample diffs */}
+            {delta.sampleUpdated.length > 0 && (
+              <div>
+                <h4 className="text-xs font-semibold text-slate-600 mb-2 uppercase tracking-wide">
+                  Muestra de actualizaciones ({delta.sampleUpdated.length} de {delta.toUpdate.toLocaleString('es-DO')})
+                </h4>
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
+                  {delta.sampleUpdated.map((rec, i) => (
+                    <div key={i} className="px-4 py-3 hover:bg-slate-50">
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <span className="text-sm font-medium text-slate-700">{rec.name}</span>
+                        {rec.sku && <span className="font-mono text-[11px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">{rec.sku}</span>}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {rec.changes.map((ch) => (
+                          <span key={ch.field} className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px]">
+                            <span className="font-medium text-blue-700">{ch.label}:</span>
+                            <span className="text-slate-500 line-through">{ch.from}</span>
+                            <span className="text-slate-300">→</span>
+                            <span className="font-semibold text-blue-700">{ch.to}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <div className="flex gap-3">
+            <button onClick={handleImport} disabled={busy}
+              className="rounded-lg bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50">
+              {busy ? 'Importando…' : `Confirmar y importar (${(delta.toCreate + delta.toUpdate).toLocaleString('es-DO')} registros)`}
+            </button>
+            <button onClick={reset} className="rounded-lg border border-slate-300 px-6 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Cancelar</button>
+          </div>
+        </>
+      )}
+
+      {/* Step: importing */}
+      {step === 'importing' && (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 shadow-sm text-center space-y-3">
+          <div className="inline-block h-10 w-10 animate-spin rounded-full border-4 border-indigo-500 border-t-transparent" />
+          <p className="text-sm font-semibold text-slate-700">Importando registros…</p>
+          <p className="text-xs text-slate-500">Este proceso puede tomar varios minutos según el tamaño del archivo.</p>
+        </div>
+      )}
+
+      {/* Step: done */}
+      {step === 'done' && result && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm space-y-4">
+          <h3 className="text-base font-bold text-emerald-800">¡Importación completada!</h3>
+          <div className="grid grid-cols-3 gap-4">
+            <div className="rounded-lg bg-white border border-emerald-100 p-4 text-center">
+              <div className="text-2xl font-bold text-emerald-600">{result.created.toLocaleString('es-DO')}</div>
+              <div className="text-xs text-slate-500 mt-1">Creados</div>
+            </div>
+            <div className="rounded-lg bg-white border border-blue-100 p-4 text-center">
+              <div className="text-2xl font-bold text-blue-600">{result.updated.toLocaleString('es-DO')}</div>
+              <div className="text-xs text-slate-500 mt-1">Actualizados</div>
+            </div>
+            <div className="rounded-lg bg-white border border-slate-100 p-4 text-center">
+              <div className="text-2xl font-bold text-slate-500">{result.skipped.toLocaleString('es-DO')}</div>
+              <div className="text-xs text-slate-500 mt-1">Omitidos</div>
+            </div>
+          </div>
+          {result.errors.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <p className="mb-2 text-xs font-semibold text-amber-700">Errores ({result.errors.length}):</p>
+              <ul className="space-y-0.5 text-xs text-amber-700 font-mono max-h-32 overflow-y-auto">
+                {result.errors.map((e, i) => <li key={i}>• {e}</li>)}
+              </ul>
+            </div>
+          )}
+          <button onClick={reset} className="rounded-lg bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500">
+            Importar otro archivo
+          </button>
+        </div>
+      )}
+    </section>
   );
 }

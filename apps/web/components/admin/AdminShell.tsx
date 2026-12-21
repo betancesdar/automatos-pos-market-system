@@ -48,7 +48,6 @@ const NAV: NavItem[] = [
   { href: '/admin/accounting', label: 'Contabilidad', icon: '🧮' },
   { href: '/admin/reports', label: 'Reportes', icon: '📈' },
   { href: '/admin/settings', label: 'Configuración', icon: '⚙️' },
-  { href: '/admin/migration', label: 'Migración DBF', icon: '🗄️' },
 ];
 
 /** Icono de colapsar/expandir el panel lateral (estilo Alegra). */
