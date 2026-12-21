@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiFetch } from '../../lib/api';
 import {
   SoftCard, SectionHeader, Button, Field, inputClass, EmptyState,
@@ -11,9 +11,22 @@ import { buildConduceHtml, DEFAULT_TEMPLATE_CONFIG } from '../../lib/document-te
 // ── Types ──────────────────────────────────────────────────────────────────────
 interface Customer { id: string; name: string; docNumber?: string | null; phone?: string | null; address?: string | null }
 
+interface Product {
+  id: string; name: string; sku?: string | null; price: string;
+  taxPercentage?: number | null; unit?: string | null;
+  category?: { name: string } | null;
+}
+
 interface Line {
-  description: string; sku: string; unit: string;
-  quantity: string; unitPrice: string; discountPct: string; taxRate: string; delivered: boolean;
+  productId: string | null;
+  description: string;
+  sku: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  discountPct: string;
+  taxRate: string;
+  delivered: boolean;
 }
 
 interface KpiData { total: number; draft: number; sent: number; delivered: number }
@@ -35,12 +48,6 @@ interface SavedConduce {
 const money = (n: string | number) =>
   `RD$${parseFloat(String(n ?? 0)).toLocaleString('es-DO', { minimumFractionDigits: 2 })}`;
 
-const TAX_OPTIONS = [
-  { value: '0', label: 'Sin ITBIS' },
-  { value: '18', label: 'ITBIS 18%' },
-  { value: '16', label: 'ITBIS 16%' },
-];
-
 const DOC_TYPES = [
   { value: 'CONDUCE', label: 'Conduce' },
   { value: 'ORDEN_SERVICIO', label: 'Orden de servicio' },
@@ -53,11 +60,9 @@ const STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Borrador', SENT: 'Enviado', DELIVERED: 'Entregado', CANCELLED: 'Cancelado',
 };
 
-const UNITS = ['Und.', 'Kg', 'Lb', 'Caja', 'Paquete', 'Litro', 'Metro', 'Par', 'Docena', 'Galón'];
-
 const emptyLine = (): Line => ({
-  description: '', sku: '', unit: 'Und.', quantity: '1',
-  unitPrice: '0', discountPct: '0', taxRate: '0', delivered: false,
+  productId: null, description: '', sku: '', unit: 'Und.',
+  quantity: '1', unitPrice: '0', discountPct: '0', taxRate: '0', delivered: false,
 });
 
 const lineTotal = (l: Line) => {
@@ -69,6 +74,112 @@ const lineTotal = (l: Line) => {
 
 type View = 'list' | 'new' | 'detail';
 
+// ── Product picker modal ───────────────────────────────────────────────────────
+function ProductPickerModal({
+  tenantId,
+  onSelect,
+  onClose,
+}: {
+  tenantId: string;
+  onSelect: (p: Product) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  const search = useCallback(async (q: string) => {
+    setLoading(true);
+    try {
+      const data = await apiFetch<Product[]>(`/catalog/products?search=${encodeURIComponent(q)}`, tenantId);
+      setResults(Array.isArray(data) ? data.slice(0, 50) : []);
+    } catch { setResults([]); }
+    setLoading(false);
+  }, [tenantId]);
+
+  useEffect(() => {
+    const t = setTimeout(() => search(query), 250);
+    return () => clearTimeout(t);
+  }, [query, search]);
+
+  // Load initial list
+  useEffect(() => { search(''); }, [search]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="bg-white rounded-2xl shadow-2xl w-[45%] min-w-[500px] max-h-[80vh] flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+          <h3 className="text-base font-semibold text-slate-800">Buscar producto del inventario</h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-2xl leading-none transition-colors">×</button>
+        </div>
+
+        {/* Search input */}
+        <div className="px-5 py-3 border-b border-slate-100">
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔍</span>
+            <input
+              ref={inputRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar por nombre, SKU o categoría…"
+              className={`${inputClass} pl-9 w-full`}
+            />
+          </div>
+        </div>
+
+        {/* Results */}
+        <div className="flex-1 overflow-y-auto">
+          {loading ? (
+            <p className="text-center text-sm text-slate-400 py-8">Buscando…</p>
+          ) : results.length === 0 ? (
+            <p className="text-center text-sm text-slate-400 py-8">No se encontraron productos</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-slate-50">
+                <tr className="border-b border-slate-200">
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Producto</th>
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">SKU</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">Precio</th>
+                </tr>
+              </thead>
+              <tbody>
+                {results.map((p) => (
+                  <tr
+                    key={p.id}
+                    onClick={() => onSelect(p)}
+                    className="border-b border-slate-50 hover:bg-indigo-50 cursor-pointer transition-colors"
+                  >
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-slate-800">{p.name}</p>
+                      {p.category?.name && <p className="text-xs text-slate-400">{p.category.name}</p>}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-500 font-mono">{p.sku ?? '—'}</td>
+                    <td className="px-4 py-3 text-right font-semibold text-slate-700">{money(p.price)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        <div className="px-5 py-3 border-t border-slate-100 flex justify-end">
+          <Button variant="ghost" size="sm" onClick={onClose}>Cancelar</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Main panel ────────────────────────────────────────────────────────────────
 export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canManage: boolean }) {
   const [view, setView] = useState<View>('list');
   const [items, setItems] = useState<SavedConduce[]>([]);
@@ -80,6 +191,10 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
+
+  // Product picker
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerLineIdx, setPickerLineIdx] = useState<number | null>(null);
 
   // Form state
   const [customerId, setCustomerId] = useState('');
@@ -108,20 +223,18 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
 
   const loadMeta = useCallback(async () => {
     if (!tenantId) return;
-    try {
-      const [cust, num] = await Promise.all([
-        apiFetch<Customer[]>('/customers', tenantId),
-        apiFetch<{ next: number }>('/conduces/next-number', tenantId),
-      ]);
-      setCustomers(Array.isArray(cust) ? cust : []);
-      setNextNum(num?.next ?? null);
-    } catch { /* ignore */ }
+    const [cust, num] = await Promise.all([
+      apiFetch<Customer[]>('/customers', tenantId),
+      apiFetch<{ next: number }>('/conduces/next-number', tenantId),
+    ]);
+    setCustomers(Array.isArray(cust) ? cust : []);
+    setNextNum(num?.next ?? null);
   }, [tenantId]);
 
   useEffect(() => { loadList(); }, [loadList]);
 
   const openNew = async () => {
-    try { await loadMeta(); } catch (e) { alert(e instanceof Error ? e.message : 'Error al cargar datos'); return; }
+    try { await loadMeta(); } catch (e) { alert(e instanceof Error ? e.message : 'Error al cargar'); return; }
     setCustomerId(''); setDocType('CONDUCE');
     setDate(new Date().toISOString().slice(0, 10)); setDueDate('');
     setInvoiceRef(''); setNotes(''); setTerms('');
@@ -130,16 +243,35 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
     setView('new');
   };
 
+  const openPicker = (lineIdx: number) => {
+    setPickerLineIdx(lineIdx);
+    setPickerOpen(true);
+  };
+
+  const handleProductSelect = (p: Product) => {
+    if (pickerLineIdx === null) return;
+    setLines((ls) => ls.map((l, i) => i === pickerLineIdx ? {
+      ...l,
+      productId: p.id,
+      description: p.name,
+      sku: p.sku ?? '',
+      unit: p.unit ?? 'Und.',
+      unitPrice: parseFloat(p.price).toFixed(2),
+      taxRate: String(p.taxPercentage ?? 0),
+    } : l));
+    setPickerOpen(false);
+    setPickerLineIdx(null);
+  };
+
   const handleSave = async () => {
     setError('');
     const validLines = lines.filter((l) => l.description.trim());
-    if (validLines.length === 0) { setError('Agrega al menos una línea con descripción'); return; }
+    if (validLines.length === 0) { setError('Agrega al menos un producto o servicio'); return; }
     setSaving(true);
     try {
       await apiFetch('/conduces', tenantId, {
         method: 'POST',
         body: JSON.stringify({
-          tenantId,
           customerId: customerId || null,
           docType,
           date,
@@ -148,6 +280,7 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
           notes: notes || null,
           terms: terms || null,
           items: validLines.map((l) => ({
+            productId: l.productId ?? null,
             description: l.description.trim(),
             sku: l.sku || null,
             unit: l.unit || 'Und.',
@@ -201,11 +334,15 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
     win.document.close();
   };
 
-  const updateLine = (i: number, p: Partial<Line>) => setLines((ls) => ls.map((l, idx) => idx === i ? { ...l, ...p } : l));
+  const updateLine = (i: number, p: Partial<Line>) =>
+    setLines((ls) => ls.map((l, idx) => idx === i ? { ...l, ...p } : l));
 
   const grandTotal = lines.reduce((s, l) => s + lineTotal(l), 0);
   const subtotalAmt = lines.reduce((s, l) => s + (parseFloat(l.unitPrice) || 0) * (parseFloat(l.quantity) || 1), 0);
-  const discountAmt = lines.reduce((s, l) => s + (parseFloat(l.unitPrice) || 0) * (parseFloat(l.quantity) || 1) * (parseFloat(l.discountPct) || 0) / 100, 0);
+  const discountAmt = lines.reduce((s, l) => {
+    const base = (parseFloat(l.unitPrice) || 0) * (parseFloat(l.quantity) || 1);
+    return s + base * (parseFloat(l.discountPct) || 0) / 100;
+  }, 0);
   const taxAmt = lines.reduce((s, l) => {
     const base = (parseFloat(l.unitPrice) || 0) * (parseFloat(l.quantity) || 1);
     const disc = base * (parseFloat(l.discountPct) || 0) / 100;
@@ -242,7 +379,6 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
         />
         <KpiStrip />
 
-        {/* Filter bar */}
         <SoftCard className="p-3">
           <div className="flex gap-2 flex-wrap">
             {(['ALL', 'DRAFT', 'SENT', 'DELIVERED', 'CANCELLED'] as const).map((s) => (
@@ -265,13 +401,7 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
           {loading
             ? <p className="p-8 text-center text-sm text-slate-400">Cargando…</p>
             : items.length === 0
-              ? (
-                <EmptyState
-                  icon="📦"
-                  title="¡Crea tu primer conduce!"
-                  hint="Respalda la entrega de mercancías o la prestación de servicios."
-                />
-              )
+              ? <EmptyState icon="📦" title="¡Crea tu primer conduce!" hint="Respalda la entrega de mercancías o la prestación de servicios." />
               : (
                 <TableShell>
                   <thead className={theadClass}><tr>
@@ -310,38 +440,44 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
   // ── New form ───────────────────────────────────────────────────────────────────
   if (view === 'new') {
     return (
-      <div className="space-y-5">
-        {/* Header */}
-        <div className="flex items-center gap-3 flex-wrap">
-          <button onClick={() => setView('list')} className="text-sm text-slate-500 hover:text-slate-800 transition-colors">← Volver</button>
-          <h2 className="text-xl font-semibold text-slate-800">Nuevo conduce</h2>
-          {nextNum !== null && (
-            <span className="ml-auto text-sm font-mono font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-lg">
-              No. {String(nextNum).padStart(6, '0')}
-            </span>
-          )}
-        </div>
-
-        {error && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700 flex items-center gap-2">
-            <span>⚠</span> {error}
-          </div>
+      <>
+        {pickerOpen && pickerLineIdx !== null && (
+          <ProductPickerModal
+            tenantId={tenantId}
+            onSelect={handleProductSelect}
+            onClose={() => { setPickerOpen(false); setPickerLineIdx(null); }}
+          />
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Left — 2/3 */}
-          <div className="lg:col-span-2 space-y-5">
+        <div className="space-y-5">
+          <div className="flex items-center gap-3 flex-wrap">
+            <button onClick={() => setView('list')} className="text-sm text-slate-500 hover:text-slate-800 transition-colors">← Volver</button>
+            <h2 className="text-xl font-semibold text-slate-800">Nuevo conduce</h2>
+            {nextNum !== null && (
+              <span className="ml-auto text-sm font-mono font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-lg">
+                No. {String(nextNum).padStart(6, '0')}
+              </span>
+            )}
+          </div>
 
-            {/* Tipo de documento toggle */}
-            <SoftCard className="space-y-4">
-              <div>
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Tipo de documento</p>
+          {error && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700 flex items-center gap-2">
+              <span>⚠</span> {error}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="lg:col-span-2 space-y-5">
+
+              {/* Tipo de documento toggle */}
+              <SoftCard>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Ajustes — Tipo de documento</p>
                 <div className="flex gap-1 p-1 bg-slate-100 rounded-lg w-fit">
                   {DOC_TYPES.map((dt) => (
                     <button
                       key={dt.value}
                       onClick={() => setDocType(dt.value)}
-                      className={`px-4 py-1.5 rounded-md text-sm font-semibold transition-all ${
+                      className={`px-5 py-2 rounded-md text-sm font-semibold transition-all ${
                         docType === dt.value
                           ? 'bg-white text-slate-900 shadow-sm'
                           : 'text-slate-500 hover:text-slate-700'
@@ -351,179 +487,201 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
                     </button>
                   ))}
                 </div>
-              </div>
-            </SoftCard>
+              </SoftCard>
 
-            {/* Cliente + fechas */}
-            <SoftCard className="space-y-4">
-              <p className="text-sm font-semibold text-slate-700">Información del {docType === 'ORDEN_SERVICIO' ? 'orden' : 'conduce'}</p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <Field label="Cliente *">
-                  <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className={inputClass}>
-                    <option value="">— Seleccionar cliente —</option>
-                    {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                </Field>
-                <Field label="Fecha de creación">
-                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClass} />
-                </Field>
-                <Field label="Fecha de vencimiento">
-                  <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputClass} />
-                </Field>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Cliente + fechas */}
+              <SoftCard className="space-y-4">
+                <p className="text-sm font-semibold text-slate-700">Información del {docType === 'ORDEN_SERVICIO' ? 'orden' : 'conduce'}</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <Field label="Cliente *">
+                    <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className={inputClass}>
+                      <option value="">— Seleccionar cliente —</option>
+                      {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Fecha de creación">
+                    <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClass} />
+                  </Field>
+                  <Field label="Fecha de vencimiento">
+                    <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputClass} />
+                  </Field>
+                </div>
                 <Field label="Ref. factura asociada">
                   <input value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)}
-                    placeholder="No. de factura (opcional)" className={inputClass} />
+                    placeholder="No. de factura (opcional)" className={`${inputClass} max-w-xs`} />
                 </Field>
-              </div>
+                {selectedCustomer && (
+                  <div className="flex gap-6 text-xs text-slate-500 border-t border-slate-100 pt-3">
+                    {selectedCustomer.docNumber && <span>RNC/Cédula: <strong className="text-slate-700">{selectedCustomer.docNumber}</strong></span>}
+                    {selectedCustomer.phone && <span>Tel: <strong className="text-slate-700">{selectedCustomer.phone}</strong></span>}
+                    {selectedCustomer.address && <span>Dir: <strong className="text-slate-700">{selectedCustomer.address}</strong></span>}
+                  </div>
+                )}
+              </SoftCard>
 
-              {selectedCustomer && (
-                <div className="flex gap-6 text-xs text-slate-500 border-t border-slate-100 pt-3">
-                  {selectedCustomer.docNumber && <span>RNC/Cédula: <strong className="text-slate-700">{selectedCustomer.docNumber}</strong></span>}
-                  {selectedCustomer.phone && <span>Tel: <strong className="text-slate-700">{selectedCustomer.phone}</strong></span>}
-                  {selectedCustomer.address && <span>Dir: <strong className="text-slate-700">{selectedCustomer.address}</strong></span>}
-                </div>
-              )}
-            </SoftCard>
-
-            {/* Line items */}
-            <SoftCard className="space-y-3">
-              <p className="text-sm font-semibold text-slate-700">Productos y servicios</p>
-              <div className="overflow-x-auto -mx-4 px-4">
-                <table className="w-full text-sm min-w-[700px]">
-                  <thead>
-                    <tr className="border-b border-slate-200">
-                      {['Producto o servicio', 'SKU/Ref.', 'Unidad', 'Cant.', 'Precio', 'Desc %', 'Impuesto'].map((h) => (
-                        <th key={h} className="px-2 py-2 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">{h}</th>
-                      ))}
-                      <th className="px-2 py-2 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">Subtotal</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.map((l, i) => (
-                      <tr key={i} className="border-b border-slate-100 group">
-                        <td className="px-2 py-1.5 w-44">
-                          <input value={l.description} onChange={(e) => updateLine(i, { description: e.target.value })}
-                            placeholder="Descripción" className={`${inputClass} w-full`} />
-                        </td>
-                        <td className="px-2 py-1.5 w-20">
-                          <input value={l.sku} onChange={(e) => updateLine(i, { sku: e.target.value })}
-                            placeholder="SKU" className={`${inputClass} w-full`} />
-                        </td>
-                        <td className="px-2 py-1.5 w-20">
-                          <select value={l.unit} onChange={(e) => updateLine(i, { unit: e.target.value })} className={`${inputClass} w-full`}>
-                            {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-                          </select>
-                        </td>
-                        <td className="px-2 py-1.5 w-14">
-                          <input type="number" min="0.001" step="0.001" value={l.quantity}
-                            onChange={(e) => updateLine(i, { quantity: e.target.value })} className={`${inputClass} w-full`} />
-                        </td>
-                        <td className="px-2 py-1.5 w-24">
-                          <input type="number" min="0" step="0.01" value={l.unitPrice}
-                            onChange={(e) => updateLine(i, { unitPrice: e.target.value })} className={`${inputClass} w-full`} />
-                        </td>
-                        <td className="px-2 py-1.5 w-14">
-                          <input type="number" min="0" max="100" step="0.1" value={l.discountPct}
-                            onChange={(e) => updateLine(i, { discountPct: e.target.value })} className={`${inputClass} w-full`} />
-                        </td>
-                        <td className="px-2 py-1.5 w-28">
-                          <select value={l.taxRate} onChange={(e) => updateLine(i, { taxRate: e.target.value })} className={`${inputClass} w-full`}>
-                            {TAX_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                          </select>
-                        </td>
-                        <td className="px-3 py-1.5 text-right font-semibold text-slate-700 whitespace-nowrap w-24">
-                          {money(lineTotal(l))}
-                        </td>
-                        <td className="px-2 py-1.5 w-8 opacity-0 group-hover:opacity-100 transition-opacity">
-                          {lines.length > 1 && (
-                            <button onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
-                              className="text-slate-300 hover:text-rose-500 transition-colors text-xl leading-none">×</button>
-                          )}
-                        </td>
+              {/* Products table */}
+              <SoftCard className="space-y-3">
+                <p className="text-sm font-semibold text-slate-700">Productos y servicios</p>
+                <div className="overflow-x-auto -mx-4 px-4">
+                  <table className="w-full text-sm min-w-[640px]">
+                    <thead>
+                      <tr className="border-b border-slate-200">
+                        <th className="px-2 py-2 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Producto o servicio</th>
+                        <th className="px-2 py-2 text-xs font-semibold text-slate-500 uppercase tracking-wide w-16 text-right">Cant.</th>
+                        <th className="px-2 py-2 text-xs font-semibold text-slate-500 uppercase tracking-wide w-28 text-right">Precio</th>
+                        <th className="px-2 py-2 text-xs font-semibold text-slate-500 uppercase tracking-wide w-16 text-right">Desc %</th>
+                        <th className="px-2 py-2 text-xs font-semibold text-slate-500 uppercase tracking-wide w-28 text-right">Impuesto</th>
+                        <th className="px-2 py-2 text-xs font-semibold text-slate-500 uppercase tracking-wide w-28 text-right">Subtotal</th>
+                        <th className="w-8" />
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {lines.map((l, i) => (
+                        <tr key={i} className="border-b border-slate-100 group">
+                          {/* Product picker cell */}
+                          <td className="px-2 py-2">
+                            <button
+                              type="button"
+                              onClick={() => openPicker(i)}
+                              className={`w-full flex items-center gap-2 text-left rounded-lg border px-3 py-2 text-sm transition-colors ${
+                                l.description
+                                  ? 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300'
+                                  : 'border-dashed border-slate-300 bg-slate-50 text-slate-400 hover:border-indigo-400 hover:bg-indigo-50'
+                              }`}
+                            >
+                              <span className="text-base">🔍</span>
+                              <span className="flex-1 truncate">
+                                {l.description || 'Seleccionar producto…'}
+                              </span>
+                              {l.sku && <span className="text-xs text-slate-400 font-mono shrink-0">{l.sku}</span>}
+                            </button>
+                          </td>
+                          <td className="px-2 py-2 w-16">
+                            <input
+                              type="number" min="0.001" step="0.001" value={l.quantity}
+                              onChange={(e) => updateLine(i, { quantity: e.target.value })}
+                              className={`${inputClass} w-full text-right`}
+                            />
+                          </td>
+                          <td className="px-2 py-2 w-28">
+                            <input
+                              type="number" min="0" step="0.01" value={l.unitPrice}
+                              onChange={(e) => updateLine(i, { unitPrice: e.target.value })}
+                              className={`${inputClass} w-full text-right`}
+                            />
+                          </td>
+                          <td className="px-2 py-2 w-16">
+                            <input
+                              type="number" min="0" max="100" step="0.1" value={l.discountPct}
+                              onChange={(e) => updateLine(i, { discountPct: e.target.value })}
+                              className={`${inputClass} w-full text-right`}
+                            />
+                          </td>
+                          <td className="px-2 py-2 w-28">
+                            <select
+                              value={l.taxRate}
+                              onChange={(e) => updateLine(i, { taxRate: e.target.value })}
+                              className={`${inputClass} w-full`}
+                            >
+                              <option value="0">Ninguno</option>
+                              <option value="18">ITBIS 18%</option>
+                              <option value="16">ITBIS 16%</option>
+                            </select>
+                          </td>
+                          <td className="px-3 py-2 text-right font-semibold text-slate-700 whitespace-nowrap w-28">
+                            {money(lineTotal(l))}
+                          </td>
+                          <td className="px-2 py-2 w-8 opacity-0 group-hover:opacity-100 transition-opacity">
+                            {lines.length > 1 && (
+                              <button
+                                onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
+                                className="text-slate-300 hover:text-rose-500 transition-colors text-xl leading-none"
+                              >×</button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <button
+                  onClick={() => setLines((ls) => [...ls, emptyLine()])}
+                  className="text-sm text-teal-600 hover:text-teal-700 font-medium transition-colors"
+                >
+                  + Agregar línea
+                </button>
+              </SoftCard>
+
+              {/* Notas + Términos */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <SoftCard className="space-y-3">
+                  <p className="text-sm font-semibold text-slate-700">Notas</p>
+                  <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Agrega comentarios para aclarar datos del conduce, serán visibles para tus clientes"
+                    className={`${inputClass} w-full resize-none`} />
+                </SoftCard>
+                <SoftCard className="space-y-3">
+                  <p className="text-sm font-semibold text-slate-700">Términos y condiciones</p>
+                  <textarea rows={3} value={terms} onChange={(e) => setTerms(e.target.value)}
+                    placeholder="Define los términos y condiciones, y/o las posibles cláusulas en caso de reclamos"
+                    className={`${inputClass} w-full resize-none`} />
+                </SoftCard>
               </div>
-              <button onClick={() => setLines((ls) => [...ls, emptyLine()])}
-                className="text-sm text-teal-600 hover:text-teal-700 font-medium transition-colors">
-                + Agregar línea
-              </button>
-            </SoftCard>
-
-            {/* Notas + Términos */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <SoftCard className="space-y-3">
-                <p className="text-sm font-semibold text-slate-700">Notas</p>
-                <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Agrega comentarios para aclarar datos del conduce, serán visibles para tus clientes"
-                  className={`${inputClass} w-full resize-none`} />
-              </SoftCard>
-              <SoftCard className="space-y-3">
-                <p className="text-sm font-semibold text-slate-700">Términos y condiciones</p>
-                <textarea rows={3} value={terms} onChange={(e) => setTerms(e.target.value)}
-                  placeholder="Define los términos y condiciones, y/o las posibles cláusulas en caso de reclamos"
-                  className={`${inputClass} w-full resize-none`} />
-              </SoftCard>
             </div>
-          </div>
 
-          {/* Right — sticky summary */}
-          <div className="lg:col-span-1">
-            <div className="sticky top-4 space-y-4">
-              <SoftCard className="space-y-3">
-                <p className="text-sm font-semibold text-slate-700">Resumen</p>
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Subtotal</span><span>{money(subtotalAmt)}</span>
-                  </div>
-                  {discountAmt > 0 && (
-                    <div className="flex justify-between text-slate-500">
-                      <span>Descuento</span>
-                      <span className="text-emerald-600">−{money(discountAmt)}</span>
+            {/* Right — sticky summary */}
+            <div className="lg:col-span-1">
+              <div className="sticky top-4 space-y-4">
+                <SoftCard className="space-y-3">
+                  <p className="text-sm font-semibold text-slate-700">Resumen</p>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Subtotal</span><span>{money(subtotalAmt)}</span>
                     </div>
-                  )}
-                  <div className="flex justify-between text-slate-600">
-                    <span>Subtotal</span><span>{money(subtotalAmt - discountAmt)}</span>
+                    {discountAmt > 0 && (
+                      <div className="flex justify-between text-slate-500">
+                        <span>Descuento</span>
+                        <span className="text-emerald-600">−{money(discountAmt)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-slate-600">
+                      <span>Subtotal</span><span>{money(subtotalAmt - discountAmt)}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-600">
+                      <span>Impuestos</span><span>{money(taxAmt)}</span>
+                    </div>
+                    <div className="flex justify-between font-semibold text-slate-900 border-t border-slate-200 pt-2 text-base">
+                      <span>Total</span>
+                      <span className="text-blue-700">{money(grandTotal)}</span>
+                    </div>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Impuestos</span><span>{money(taxAmt)}</span>
+                  <div className="pt-1 border-t border-slate-100 text-xs text-slate-400 space-y-1">
+                    <div className="flex justify-between">
+                      <span>Tipo</span>
+                      <span className="font-medium text-slate-600">{DOC_TYPES.find(d => d.value === docType)?.label}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Moneda</span>
+                      <span className="font-medium text-slate-600">DOP</span>
+                    </div>
                   </div>
-                  <div className="flex justify-between font-semibold text-slate-900 border-t border-slate-200 pt-2 text-base">
-                    <span>Total</span>
-                    <span className="text-blue-700">{money(grandTotal)}</span>
-                  </div>
-                </div>
-                <div className="pt-1 border-t border-slate-100 text-xs text-slate-400 space-y-1">
-                  <div className="flex justify-between">
-                    <span>Tipo</span>
-                    <span className="font-medium text-slate-600">{DOC_TYPES.find(d => d.value === docType)?.label}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Moneda</span>
-                    <span className="font-medium text-slate-600">DOP</span>
-                  </div>
-                </div>
-              </SoftCard>
+                </SoftCard>
 
-              {canManage && (
-                <div className="space-y-2">
-                  <Button variant="primary" className="w-full" onClick={handleSave} disabled={saving}>
-                    {saving ? 'Guardando…' : 'Guardar conduce'}
-                  </Button>
-                  <Button variant="ghost" className="w-full" onClick={() => setView('list')}>
-                    Cancelar
-                  </Button>
-                </div>
-              )}
+                {canManage && (
+                  <div className="space-y-2">
+                    <Button variant="primary" className="w-full" onClick={handleSave} disabled={saving}>
+                      {saving ? 'Guardando…' : 'Guardar conduce'}
+                    </Button>
+                    <Button variant="ghost" className="w-full" onClick={() => setView('list')}>
+                      Cancelar
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </>
     );
   }
 
@@ -541,24 +699,16 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
           <Pill tone={STATUS_TONES[selected.status] ?? 'slate'}>{STATUS_LABELS[selected.status] ?? selected.status}</Pill>
 
           <div className="ml-auto flex gap-2 flex-wrap">
-            <Button variant="ghost" size="sm" onClick={() => handlePrint(selected)}>
-              Imprimir
-            </Button>
+            <Button variant="ghost" size="sm" onClick={() => handlePrint(selected)}>Imprimir</Button>
             {canManage && selected.status === 'DRAFT' && (
-              <Button variant="ghost" size="sm" onClick={() => handleUpdateStatus(selected.id, 'SENT')}>
-                Marcar enviado
-              </Button>
+              <Button variant="ghost" size="sm" onClick={() => handleUpdateStatus(selected.id, 'SENT')}>Marcar enviado</Button>
             )}
             {canManage && selected.status === 'SENT' && (
-              <Button variant="primary" size="sm" onClick={() => handleUpdateStatus(selected.id, 'DELIVERED')}>
-                Marcar entregado
-              </Button>
+              <Button variant="primary" size="sm" onClick={() => handleUpdateStatus(selected.id, 'DELIVERED')}>Marcar entregado</Button>
             )}
             {canManage && selected.status !== 'CANCELLED' && selected.status !== 'DELIVERED' && (
               <Button variant="ghost" size="sm" className="text-rose-600 hover:text-rose-700"
-                onClick={() => handleUpdateStatus(selected.id, 'CANCELLED')}>
-                Cancelar
-              </Button>
+                onClick={() => handleUpdateStatus(selected.id, 'CANCELLED')}>Cancelar</Button>
             )}
           </div>
         </div>
@@ -576,9 +726,7 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
                 <div>
                   <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Fecha</p>
                   <p className="font-semibold text-slate-800">{new Date(selected.date).toLocaleDateString('es-DO')}</p>
-                  {selected.dueDate && (
-                    <p className="text-xs text-slate-500">Vence: {new Date(selected.dueDate).toLocaleDateString('es-DO')}</p>
-                  )}
+                  {selected.dueDate && <p className="text-xs text-slate-500">Vence: {new Date(selected.dueDate).toLocaleDateString('es-DO')}</p>}
                 </div>
                 {selected.invoiceRef && (
                   <div>
@@ -593,18 +741,12 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
                   <p className="text-sm text-slate-600">{selected.notes}</p>
                 </div>
               )}
-              {selected.terms && (
-                <div className="border-t border-slate-100 pt-3 mt-2">
-                  <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Términos y condiciones</p>
-                  <p className="text-sm text-slate-600">{selected.terms}</p>
-                </div>
-              )}
             </SoftCard>
 
             <SoftCard>
               <TableShell>
                 <thead className={theadClass}><tr>
-                  <th className={thClass}>Descripción</th>
+                  <th className={thClass}>Producto / Servicio</th>
                   <th className={thClass}>SKU</th>
                   <th className={thClass}>Unidad</th>
                   <th className={thNum}>Cant.</th>
@@ -616,7 +758,7 @@ export function ConducesPanel({ tenantId, canManage }: { tenantId: string; canMa
                   {selected.items.map((item) => (
                     <tr key={item.id} className={trClass}>
                       <td className={tdClass}>{item.description}</td>
-                      <td className={`${tdClass} text-slate-400 text-xs`}>{item.sku ?? '—'}</td>
+                      <td className={`${tdClass} text-slate-400 text-xs font-mono`}>{item.sku ?? '—'}</td>
                       <td className={tdClass}>{item.unit ?? 'Und.'}</td>
                       <td className={tdNum}>{item.quantity}</td>
                       <td className={tdNum}>{money(item.unitPrice)}</td>

@@ -22,6 +22,8 @@ export const PERMISSIONS: PermissionDef[] = [
   // Ventas / POS
   { code: 'pos.sell', label: 'Cobrar en el POS', group: 'Ventas' },
   { code: 'sales.view', label: 'Ver ventas e historial', group: 'Ventas' },
+  { code: 'sales.create', label: 'Crear facturas, pagos y documentos de venta', group: 'Ventas' },
+  { code: 'sales.manage', label: 'Gestionar notas, conduces y documentos de venta', group: 'Ventas' },
   { code: 'sales.void', label: 'Anular ventas', group: 'Ventas' },
   // Pedidos (flujo facturador/caja)
   { code: 'orders.create', label: 'Crear pedidos (facturar)', group: 'Pedidos' },
@@ -84,6 +86,8 @@ export const ROLE_DEFAULTS: Record<string, string[]> = {
   CASHIER: [
     'pos.sell',
     'sales.view',
+    'sales.create',
+    'sales.manage',
     'orders.create',
     'orders.checkout',
     'orders.cancel',
