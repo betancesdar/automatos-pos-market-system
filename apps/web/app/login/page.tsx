@@ -131,8 +131,8 @@ function LoginForm() {
             <div className="space-y-3">
               <FeatureChip className="login-chip-1" text="NCF automatizado — B01, B02, B14 y más" />
               <FeatureChip className="login-chip-2 ml-6" text="Inventario y POS en tiempo real" />
-              <FeatureChip className="login-chip-3 ml-12" text="Reportes 606, 607, 608 e IT-1 DGII" />
-              <FeatureChip className="login-chip-4 ml-18" text="Facturación electrónica" />
+              <FeatureChip className="login-chip-3 ml-12" text="Maneja tu negocion con ayuda de la Inteligencia Artificial" />
+              <FeatureChip className="login-chip-4 ml-18" text="Facturación electrónica y Contabilidad Automatizada" />
             </div>
           </div>
 
