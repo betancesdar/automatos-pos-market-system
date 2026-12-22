@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../lib/api';
+import { ReceiptPrinter } from '../ReceiptPrinter';
 
 interface TenantReceiptData {
   id: string;
@@ -187,6 +188,13 @@ export function ReceiptSettingsPanel({ tenantId }: { tenantId: string }) {
             <p className="mt-1 text-center text-[9px] text-slate-400">Papel {paperSize}</p>
           </div>
         </div>
+      </div>
+
+      {/* Printer connection — full width row */}
+      <div className="lg:col-span-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h3 className="mb-1 text-sm font-bold text-slate-700">Conexión de Impresora Térmica</h3>
+        <p className="mb-4 text-xs text-slate-500">Conecta tu impresora ESC/POS vía USB o Web Serial directamente desde el navegador.</p>
+        <ReceiptPrinter />
       </div>
     </div>
   );

@@ -9,7 +9,6 @@ import { useAuth } from '../../lib/auth-context';
 import { apiFetch, downloadFile, LicenseBlockedError } from '../../lib/api';
 import { formatCurrency } from '../../lib/format';
 import { AdminShell } from '../../components/admin/AdminShell';
-import { ReceiptPrinter } from '../../components/ReceiptPrinter';
 import { Stat, SoftCard, Button, Pill, DataTable, type Column } from '../../components/ui';
 
 interface FinancialSummary {
@@ -112,8 +111,6 @@ export default function AdminDashboard() {
       subtitle="Vista general del negocio · hoy"
       actions={<Button variant="ghost" onClick={fetchAll} disabled={loading}>{loading ? 'Cargando…' : '↻ Actualizar'}</Button>}
     >
-      <ReceiptPrinter />
-
       {/* KPIs */}
       <section>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
