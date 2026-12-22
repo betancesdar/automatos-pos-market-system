@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../lib/auth-context';
 import { BrandLogo } from '../../components/BrandLogo';
+import { BrandLogoWhite } from '../../components/BrandLogoWhite';
 
 function CheckIcon() {
   return (
@@ -109,8 +110,8 @@ function LoginForm() {
         <div className="relative flex flex-1 flex-col p-10 xl:p-14">
           {/* Brand */}
           <div className="flex items-center gap-3">
-            <BrandLogo className="h-11 w-11" priority />
-            <span className="text-[17px] font-bold tracking-tight text-white">Automatos</span>
+            <BrandLogoWhite className="h-22 w-22" priority />
+            <span className="text-[36px] font-bold tracking-tight text-white">Automatos</span>
           </div>
 
           {/* Center headline + chips */}
@@ -123,7 +124,7 @@ function LoginForm() {
               <span className="text-indigo-400">un solo lugar.</span>
             </h2>
             <p className="mb-10 max-w-[280px] text-[13px] leading-relaxed text-white/60">
-              Facturas NCF, inventario, contabilidad y reportes DGII para negocios dominicanos.
+              Facturas NCF, Facturacion Eletronica inventario, contabilidad y reportes DGII para negocios dominicanos.
             </p>
 
             {/* Feature chips — staggered float entry */}
@@ -131,12 +132,13 @@ function LoginForm() {
               <FeatureChip className="login-chip-1" text="NCF automatizado — B01, B02, B14 y más" />
               <FeatureChip className="login-chip-2 ml-6" text="Inventario y POS en tiempo real" />
               <FeatureChip className="login-chip-3 ml-12" text="Reportes 606, 607, 608 e IT-1 DGII" />
+              <FeatureChip className="login-chip-4 ml-18" text="Facturación electrónica" />
             </div>
           </div>
 
           {/* Footer */}
           <p className="text-xs text-white/40">
-            © {new Date().getFullYear()} Ebtech Group Corp · Hecho en República Dominicana
+            © {new Date().getFullYear()} Ebtech Group Corp · Hecho en República Dominicana listo para el mundo
           </p>
         </div>
       </div>
