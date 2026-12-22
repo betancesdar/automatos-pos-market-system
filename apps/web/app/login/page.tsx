@@ -147,8 +147,8 @@ function LoginForm() {
       <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto bg-white px-6 py-10 lg:px-12">
         {/* Mobile header (logo + name, hidden on desktop) */}
         <div className="mb-8 flex flex-col items-center lg:hidden">
-          <BrandLogo className="mb-2 h-14 w-14" priority />
-          <span className="text-lg font-bold text-slate-900">Automatos</span>
+          <BrandLogo className="mb-2 h-18 w-18" priority />
+          <span className="text-lg font-bold text-slate-900">automatos</span>
         </div>
 
         <div className="login-panel-enter w-full max-w-[340px]">
