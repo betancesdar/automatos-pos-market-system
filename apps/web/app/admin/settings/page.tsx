@@ -5,11 +5,10 @@ import { useAuth } from '../../../lib/auth-context';
 import { AdminShell } from '../../../components/admin/AdminShell';
 import { TenantSettingsPanel } from '../../../components/admin/TenantSettingsPanel';
 import { ReceiptSettingsPanel } from '../../../components/admin/ReceiptSettingsPanel';
-import { EmployeesPanel } from '../../../components/admin/EmployeesPanel';
-import { RolesPanel } from '../../../components/admin/RolesPanel';
+import { TeamPanel } from '../../../components/admin/TeamPanel';
 import { TemplatesPanel } from '../../../components/admin/TemplatesPanel';
 
-type SettingsTab = 'general' | 'receipt' | 'templates' | 'users' | 'roles';
+type SettingsTab = 'general' | 'receipt' | 'templates' | 'team';
 
 interface SettingsCard {
   key: SettingsTab;
@@ -39,16 +38,6 @@ const PrinterIcon = () => (
 const FileIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
     <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /><polyline points="10 9 9 9 8 9" />
-  </svg>
-);
-const UsersIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
-    <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 00-3-3.87" /><path d="M16 3.13a4 4 0 010 7.75" />
-  </svg>
-);
-const ShieldIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
-    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
   </svg>
 );
 const ChevronRightIcon = () => (
@@ -82,17 +71,18 @@ export default function SettingsPage() {
       icon: <CardIcon><FileIcon /></CardIcon>,
     },
     {
-      key: 'users',
-      title: 'Usuarios',
-      description: 'Gestiona los empleados y sus accesos al sistema.',
-      icon: <CardIcon><UsersIcon /></CardIcon>,
+      key: 'team',
+      title: 'Equipo & Accesos',
+      description: 'Usuarios, roles y permisos de tu negocio en un solo lugar.',
+      icon: (
+        <CardIcon>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
+            <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" /><circle cx="9" cy="7" r="4" />
+            <path d="M23 21v-2a4 4 0 00-3-3.87" /><path d="M16 3.13a4 4 0 010 7.75" />
+          </svg>
+        </CardIcon>
+      ),
     },
-    ...(can('roles.manage') ? [{
-      key: 'roles' as SettingsTab,
-      title: 'Roles y permisos',
-      description: 'Define qué puede hacer cada rol en el sistema.',
-      icon: <CardIcon><ShieldIcon /></CardIcon>,
-    }] : []),
   ];
 
   const activeCard = CARDS.find((c) => c.key === tab);
@@ -145,8 +135,7 @@ export default function SettingsPage() {
           {tab === 'general' && <TenantSettingsPanel tenantId={tenantId} />}
           {tab === 'receipt' && <ReceiptSettingsPanel tenantId={tenantId} />}
           {tab === 'templates' && <TemplatesPanel tenantId={tenantId} />}
-          {tab === 'users' && <EmployeesPanel tenantId={tenantId} />}
-          {tab === 'roles' && <RolesPanel tenantId={tenantId} />}
+          {tab === 'team' && <TeamPanel tenantId={tenantId} showRoles={can('roles.manage')} />}
         </div>
       )}
     </AdminShell>
