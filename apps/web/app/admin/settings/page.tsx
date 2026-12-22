@@ -6,9 +6,10 @@ import { AdminShell } from '../../../components/admin/AdminShell';
 import { TenantSettingsPanel } from '../../../components/admin/TenantSettingsPanel';
 import { ReceiptSettingsPanel } from '../../../components/admin/ReceiptSettingsPanel';
 import { TeamPanel } from '../../../components/admin/TeamPanel';
+import { TaxesPanel } from '../../../components/admin/TaxesPanel';
 import { TemplatesPanel } from '../../../components/admin/TemplatesPanel';
 
-type SettingsTab = 'general' | 'receipt' | 'templates' | 'team';
+type SettingsTab = 'general' | 'receipt' | 'templates' | 'team' | 'taxes';
 
 interface SettingsCard {
   key: SettingsTab;
@@ -69,6 +70,18 @@ export default function SettingsPage() {
       title: 'Plantillas de impresión',
       description: 'Personaliza el diseño de facturas, cotizaciones y conduces.',
       icon: <CardIcon><FileIcon /></CardIcon>,
+    },
+    {
+      key: 'taxes',
+      title: 'Impuestos',
+      description: 'ITBIS, retenciones, reportes DGII y configuración fiscal avanzada.',
+      icon: (
+        <CardIcon>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /><path d="M7 8h.01M11 8h.01M7 12h10" />
+          </svg>
+        </CardIcon>
+      ),
     },
     {
       key: 'team',
@@ -135,6 +148,7 @@ export default function SettingsPage() {
           {tab === 'general' && <TenantSettingsPanel tenantId={tenantId} />}
           {tab === 'receipt' && <ReceiptSettingsPanel tenantId={tenantId} />}
           {tab === 'templates' && <TemplatesPanel tenantId={tenantId} />}
+          {tab === 'taxes' && <TaxesPanel tenantId={tenantId} />}
           {tab === 'team' && <TeamPanel tenantId={tenantId} showRoles={can('roles.manage')} />}
         </div>
       )}
