@@ -111,7 +111,7 @@ function LoginForm() {
           {/* Brand */}
           <div className="flex items-center gap-3">
             <BrandLogoWhite className="h-22 w-22" priority />
-            <span className="text-[36px] font-bold tracking-tight text-white">Automatos</span>
+            <span className="text-[36px] font-bold tracking-tight text-white">automatos</span>
           </div>
 
           {/* Center headline + chips */}
