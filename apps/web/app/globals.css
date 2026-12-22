@@ -75,7 +75,41 @@ a {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-blob, .animate-blob-delay, .animate-blob-delay-2,
-  .animate-soft-float, .animate-marquee, .animate-grid-pan, .animate-pulse-glow {
-    animation: none;
+  .animate-soft-float, .animate-marquee, .animate-grid-pan, .animate-pulse-glow,
+  .login-chip-1, .login-chip-2, .login-chip-3, .login-panel-enter {
+    animation: none !important;
+    opacity: 1 !important;
   }
+}
+
+/* ── Login page animations ── */
+@keyframes login-chip-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-7px); }
+}
+@keyframes login-chip-entry {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes login-panel-entry {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.login-chip-1 {
+  animation:
+    login-chip-entry 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.5s both,
+    login-chip-float 6s ease-in-out 1.2s infinite;
+}
+.login-chip-2 {
+  animation:
+    login-chip-entry 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.7s both,
+    login-chip-float 7.5s ease-in-out 1.4s infinite;
+}
+.login-chip-3 {
+  animation:
+    login-chip-entry 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.9s both,
+    login-chip-float 9s ease-in-out 1.6s infinite;
+}
+.login-panel-enter {
+  animation: login-panel-entry 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
 }
