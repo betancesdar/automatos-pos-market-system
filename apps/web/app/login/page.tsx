@@ -154,8 +154,8 @@ function LoginForm() {
         <div className="login-panel-enter w-full max-w-[340px]">
           {/* Desktop mini-brand */}
           <div className="mb-7 hidden items-center gap-2.5 lg:flex">
-            <BrandLogo className="h-9 w-9" />
-            <span className="text-sm font-bold text-slate-800">Automatos</span>
+            <BrandLogo className="h-16 w-16" />
+            <span className="text-sm font-bold text-slate-800">automatos</span>
           </div>
 
           <h1 className="text-[26px] font-bold tracking-tight text-slate-900">
