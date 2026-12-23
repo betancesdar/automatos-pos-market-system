@@ -1,20 +1,27 @@
-name: Deploy to Production
+name: Deploy — Production
 
-# Triggers on every push to the production branch.
-# Requires three GitHub Secrets (set in repo Settings → Secrets → Actions):
-#   PROD_SSH_HOST     — IP or hostname of the production server
-#   PROD_SSH_USER     — SSH user (e.g. ubuntu, root, deploy)
-#   PROD_SSH_KEY      — Private SSH key (full content of id_rsa / id_ed25519)
+# Triggered on every push to the `production` branch.
+#
+# Flow:  typecheck → deploy → health-check → (auto-rollback if unhealthy)
+#
+# Required GitHub Secrets (repo Settings → Secrets → Actions):
+#   PROD_SSH_HOST       — IP or hostname of the production server
+#   PROD_SSH_USER       — SSH user (ubuntu, deploy, etc.)
+#   PROD_SSH_KEY        — Full private SSH key content (id_ed25519 / id_rsa)
 #
 # Optional secret:
-#   PROD_DEPLOY_PATH  — Absolute path to the repo on the server
-#                       (default: /opt/automatos/minimarket-os)
+#   PROD_DEPLOY_PATH    — Absolute path on server (default: /opt/automatos/minimarket-os)
+#
+# Health check: hits GET /api/health (via Caddy on port 80, no TLS needed server-side).
+# If the app does not respond healthy within 60 s, the workflow reverts to the previous
+# commit, rebuilds, and exits with an error — the red CI badge is the alert.
 
 on:
   push:
     branches: [production]
 
 jobs:
+  # ─── 1. TYPE CHECK ──────────────────────────────────────────────────────────
   typecheck:
     name: TypeScript — zero errors
     runs-on: ubuntu-latest
@@ -42,37 +49,74 @@ jobs:
       - name: tsc — web
         run: pnpm --filter web exec tsc --noEmit
 
+  # ─── 2. DEPLOY + HEALTH CHECK + AUTO-ROLLBACK ───────────────────────────────
   deploy:
     name: Deploy via SSH
-    needs: typecheck          # only deploy when type checks pass
+    needs: typecheck
     runs-on: ubuntu-latest
-    environment: production   # optional: adds a manual approval gate in GitHub
+    environment: production
 
     steps:
-      - name: Deploy to server
+      - name: Deploy, verify, and rollback on failure
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.PROD_SSH_HOST }}
           username: ${{ secrets.PROD_SSH_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
+          # The whole script runs inside `set -euo pipefail` so any unexpected
+          # error also triggers the rollback branch.
           script: |
             set -euo pipefail
             DEPLOY_PATH="${PROD_DEPLOY_PATH:-/opt/automatos/minimarket-os}"
             cd "$DEPLOY_PATH"
 
-            echo "→ Pulling latest code…"
-            git pull origin production
+            # ── snapshot the current stable commit ──────────────────────────
+            PREV_SHA=$(git rev-parse HEAD)
+            echo "→ Stable snapshot: $PREV_SHA"
 
-            echo "→ Rebuilding and restarting containers…"
+            # ── pull new code ────────────────────────────────────────────────
+            echo "→ Pulling production branch…"
+            git pull origin production
+            NEW_SHA=$(git rev-parse HEAD)
+            echo "→ New commit: $NEW_SHA"
+
+            # ── rebuild & restart ────────────────────────────────────────────
+            echo "→ Rebuilding containers…"
             docker compose -f docker-compose.prod.yml up -d --build
 
-            echo "→ Running pending Prisma migrations…"
+            # ── run pending migrations ───────────────────────────────────────
+            echo "→ Running Prisma migrations…"
             docker compose -f docker-compose.prod.yml exec -T api \
-              npx prisma migrate deploy --schema /app/packages/database/prisma/schema.prisma
+              npx prisma migrate deploy \
+              --schema /app/packages/database/prisma/schema.prisma
 
-            echo "→ Cleaning up dangling images…"
+            # ── health check: 12 × 5 s = up to 60 s ────────────────────────
+            echo "→ Waiting for app to become healthy…"
+            HEALTHY=false
+            for i in $(seq 1 12); do
+              sleep 5
+              # Caddy proxies /api/* → api container on port 4000 internally.
+              # We hit localhost (Caddy on 80) to exercise the full stack.
+              HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+                http://localhost/api/health || echo "000")
+              echo "   attempt $i/12 → HTTP $HTTP_CODE"
+              if [ "$HTTP_CODE" = "200" ]; then
+                HEALTHY=true
+                break
+              fi
+            done
+
+            # ── rollback if unhealthy ────────────────────────────────────────
+            if [ "$HEALTHY" = "false" ]; then
+              echo "✗ Health check failed — rolling back to $PREV_SHA"
+              git checkout "$PREV_SHA"
+              docker compose -f docker-compose.prod.yml up -d --build
+              echo "✓ Rollback complete. The broken commit was: $NEW_SHA"
+              exit 1   # marks the GitHub Actions run as failed (red badge)
+            fi
+
+            # ── cleanup ──────────────────────────────────────────────────────
             docker image prune -f
-
-            echo "✓ Deploy complete."
+            echo "✓ Deploy complete: $NEW_SHA"
         env:
           PROD_DEPLOY_PATH: ${{ secrets.PROD_DEPLOY_PATH }}
