@@ -41,10 +41,14 @@ model Tenant {
   // PIN requerido para aprobar devoluciones y notas de crédito/débito desde el POS
   managerPin        String?
   // Thermal receipt configuration
-  receiptLogoUrl String?
-  commercialName String?
-  receiptFooter  String?
-  paperSize      String   @default("80mm")
+  receiptLogoUrl     String?
+  commercialName     String?
+  receiptFooter      String?
+  paperSize          String   @default("80mm")
+  // Printer connection: "thermal" = WebUSB/Web Serial | "network" = IP/TCP | "matrix" = A4 dot-matrix via browser
+  printerType        String   @default("thermal")
+  printerNetworkIp   String?
+  printerNetworkPort Int?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

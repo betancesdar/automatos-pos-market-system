@@ -14,6 +14,9 @@ class UpdateTenantDto {
   receiptLogoUrl?: string;
   receiptFooter?: string;
   paperSize?: string;
+  printerType?: string;
+  printerNetworkIp?: string | null;
+  printerNetworkPort?: number | null;
   sellWithoutStock?: boolean;
   ncfSequences?: { type: NcfType; prefix: string; nextValue: number }[];
 }
@@ -46,6 +49,12 @@ export class TenantController {
   @Put('fiscal-config')
   updateFiscalConfig(@TenantId() tenantId: string, @Body() body: UpdateFiscalConfigInput) {
     return this.tenantService.updateFiscalConfig(tenantId, body);
+  }
+
+  // POST /tenant/print-network — any authenticated user (POS cashier can print)
+  @Post('print-network')
+  printToNetworkPrinter(@TenantId() tenantId: string, @Body() body: { bytes: number[] }) {
+    return this.tenantService.printToNetworkPrinter(tenantId, body.bytes ?? []);
   }
 
   // ── Tax endpoints ────────────────────────────────────────────────────────

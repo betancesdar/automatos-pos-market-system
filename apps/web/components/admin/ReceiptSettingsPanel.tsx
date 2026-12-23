@@ -13,11 +13,20 @@ interface TenantReceiptData {
   receiptLogoUrl: string | null;
   receiptFooter: string | null;
   paperSize: string;
+  printerType: string;
+  printerNetworkIp: string | null;
+  printerNetworkPort: number | null;
 }
 
 const PAPER_SIZES = [
   { value: '80mm', label: '80mm (estándar, 32 caracteres)' },
   { value: '58mm', label: '58mm (compacta, 24 caracteres)' },
+];
+
+const PRINTER_TYPES = [
+  { value: 'thermal', label: 'Térmica USB / Bluetooth', desc: 'Conexión directa WebUSB o Web Serial desde el navegador' },
+  { value: 'network', label: 'Térmica en Red (IP)', desc: 'Impresora conectada al router con dirección IP fija' },
+  { value: 'matrix', label: 'Matricial / Láser A4', desc: 'Epson LX-300, impresoras de papel continuo o A4' },
 ];
 
 export function ReceiptSettingsPanel({ tenantId }: { tenantId: string }) {
@@ -27,6 +36,9 @@ export function ReceiptSettingsPanel({ tenantId }: { tenantId: string }) {
   const [receiptLogoUrl, setReceiptLogoUrl] = useState('');
   const [receiptFooter, setReceiptFooter] = useState('');
   const [paperSize, setPaperSize] = useState('80mm');
+  const [printerType, setPrinterType] = useState('thermal');
+  const [printerNetworkIp, setPrinterNetworkIp] = useState('');
+  const [printerNetworkPort, setPrinterNetworkPort] = useState('9100');
   const [businessName, setBusinessName] = useState('');
 
   const [loading, setLoading] = useState(true);
@@ -45,6 +57,9 @@ export function ReceiptSettingsPanel({ tenantId }: { tenantId: string }) {
         setReceiptLogoUrl(data.receiptLogoUrl || '');
         setReceiptFooter(data.receiptFooter || '');
         setPaperSize(data.paperSize || '80mm');
+        setPrinterType(data.printerType || 'thermal');
+        setPrinterNetworkIp(data.printerNetworkIp || '');
+        setPrinterNetworkPort(String(data.printerNetworkPort ?? 9100));
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -73,6 +88,9 @@ export function ReceiptSettingsPanel({ tenantId }: { tenantId: string }) {
           receiptLogoUrl: receiptLogoUrl || null,
           receiptFooter: receiptFooter || null,
           paperSize,
+          printerType,
+          printerNetworkIp: printerNetworkIp || null,
+          printerNetworkPort: printerType === 'network' && printerNetworkPort ? Number(printerNetworkPort) : null,
         }),
       });
       setMessage('Configuración de recibo guardada correctamente');
@@ -138,6 +156,46 @@ export function ReceiptSettingsPanel({ tenantId }: { tenantId: string }) {
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h3 className="mb-1 text-base font-bold text-slate-900">Tipo de Impresora</h3>
+          <p className="mb-4 text-xs text-slate-400">Elige el tipo de impresora que usa este negocio. Esto determina cómo se envían los documentos.</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {PRINTER_TYPES.map((pt) => (
+              <label key={pt.value}
+                className={`flex cursor-pointer flex-col gap-1 rounded-xl border p-4 transition-all ${printerType === pt.value ? 'border-indigo-500 bg-indigo-50 shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}>
+                <input type="radio" name="printerType" value={pt.value} checked={printerType === pt.value}
+                  onChange={(e) => setPrinterType(e.target.value)} className="sr-only" />
+                <span className="text-sm font-semibold text-slate-800">{pt.label}</span>
+                <span className="text-xs text-slate-500">{pt.desc}</span>
+              </label>
+            ))}
+          </div>
+          {printerType === 'network' && (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">Dirección IP de la Impresora</label>
+                <input value={printerNetworkIp} onChange={(e) => setPrinterNetworkIp(e.target.value)}
+                  placeholder="192.168.1.100"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm outline-none focus:border-indigo-500" />
+                <p className="mt-1 text-xs text-slate-400">La IP fija de la impresora en tu red local.</p>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">Puerto TCP</label>
+                <input type="number" value={printerNetworkPort} onChange={(e) => setPrinterNetworkPort(e.target.value)}
+                  min={1} max={65535} placeholder="9100"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm outline-none focus:border-indigo-500" />
+                <p className="mt-1 text-xs text-slate-400">Casi siempre es 9100 (estándar ESC/POS en red).</p>
+              </div>
+            </div>
+          )}
+          {printerType === 'matrix' && (
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-700">
+              Las impresoras matriciales imprimen documentos A4 vía el diálogo de impresión del navegador.
+              Usa papel continuo o A4 normal. La plantilla usa fuente Courier New 10pt.
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="mb-4 text-base font-bold text-slate-900">Pie de Página y Papel</h3>
           <div className="grid gap-4">
             <div>
@@ -190,12 +248,23 @@ export function ReceiptSettingsPanel({ tenantId }: { tenantId: string }) {
         </div>
       </div>
 
-      {/* Printer connection — full width row */}
-      <div className="lg:col-span-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-1 text-sm font-bold text-slate-700">Conexión de Impresora Térmica</h3>
-        <p className="mb-4 text-xs text-slate-500">Conecta tu impresora ESC/POS vía USB o Web Serial directamente desde el navegador.</p>
-        <ReceiptPrinter />
-      </div>
+      {/* Printer connection — full width row (only for thermal USB/BT) */}
+      {printerType === 'thermal' && (
+        <div className="lg:col-span-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h3 className="mb-1 text-sm font-bold text-slate-700">Conexión de Impresora Térmica</h3>
+          <p className="mb-4 text-xs text-slate-500">Conecta tu impresora ESC/POS vía USB o Web Serial directamente desde el navegador.</p>
+          <ReceiptPrinter />
+        </div>
+      )}
+      {printerType === 'network' && printerNetworkIp && (
+        <div className="lg:col-span-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
+          <h3 className="mb-1 text-sm font-bold text-emerald-800">Impresora en Red Configurada</h3>
+          <p className="text-sm text-emerald-700">
+            Los recibos se enviarán por TCP a <strong className="font-mono">{printerNetworkIp}:{printerNetworkPort}</strong> automáticamente al facturar.
+            Asegúrate de que la impresora esté encendida y conectada al router con esa IP fija.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

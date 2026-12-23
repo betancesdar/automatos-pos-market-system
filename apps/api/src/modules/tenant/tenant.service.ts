@@ -20,6 +20,9 @@ interface UpdateTenantInput {
   receiptLogoUrl?: string;
   receiptFooter?: string;
   paperSize?: string;
+  printerType?: string;
+  printerNetworkIp?: string | null;
+  printerNetworkPort?: number | null;
   sellWithoutStock?: boolean;
   managerPin?: string | null;
   ncfSequences?: NcfSequenceInput[];
@@ -42,6 +45,7 @@ export interface UpdateFiscalConfigInput {
 }
 
 const VALID_PAPER_SIZES = ['58mm', '80mm'];
+const VALID_PRINTER_TYPES = ['thermal', 'network', 'matrix'];
 const VALID_EXPORT_FORMATS = ['txt', 'xlsx'];
 const VALID_DGII_FORMATS = ['606', '607', '608', 'IT1', '623'];
 const VALID_TAX_CODES = ['ITBIS_18', 'ITBIS_16', 'EXENTO', 'TASA_0'];
@@ -173,6 +177,14 @@ export class TenantService {
     if (data.paperSize && !VALID_PAPER_SIZES.includes(data.paperSize)) {
       throw new BadRequestException('paperSize must be one of: ' + VALID_PAPER_SIZES.join(', '));
     }
+    if (data.printerType && !VALID_PRINTER_TYPES.includes(data.printerType)) {
+      throw new BadRequestException('printerType must be one of: ' + VALID_PRINTER_TYPES.join(', '));
+    }
+    if (data.printerNetworkPort !== undefined && data.printerNetworkPort !== null) {
+      if (data.printerNetworkPort < 1 || data.printerNetworkPort > 65535) {
+        throw new BadRequestException('printerNetworkPort must be between 1 and 65535');
+      }
+    }
 
     return this.prisma.$transaction(async (tx) => {
       await tx.tenant.update({
@@ -186,6 +198,9 @@ export class TenantService {
           receiptLogoUrl: data.receiptLogoUrl,
           receiptFooter: data.receiptFooter,
           paperSize: data.paperSize,
+          ...(data.printerType !== undefined && { printerType: data.printerType }),
+          ...(data.printerNetworkIp !== undefined && { printerNetworkIp: data.printerNetworkIp }),
+          ...(data.printerNetworkPort !== undefined && { printerNetworkPort: data.printerNetworkPort }),
           ...(data.sellWithoutStock !== undefined && { sellWithoutStock: data.sellWithoutStock }),
           ...(data.managerPin !== undefined && { managerPin: data.managerPin || null }),
         },
@@ -214,6 +229,34 @@ export class TenantService {
         include: { ncfSequences: { orderBy: { type: 'asc' } } },
       });
     });
+  }
+
+  // ── Network Printer ───────────────────────────────────────────────────────
+
+  async printToNetworkPrinter(tenantId: string, bytes: number[]) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { printerNetworkIp: true, printerNetworkPort: true } });
+    if (!tenant) throw new NotFoundException('Tenant not found');
+    if (!tenant.printerNetworkIp) throw new BadRequestException('No network printer configured');
+
+    const ip = tenant.printerNetworkIp;
+    const port = tenant.printerNetworkPort ?? 9100;
+    const buffer = Buffer.from(bytes);
+
+    await new Promise<void>((resolve, reject) => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const net = require('net') as typeof import('net');
+      const socket = net.createConnection({ host: ip, port }, () => {
+        socket.write(buffer, () => {
+          socket.end();
+          resolve();
+        });
+      });
+      socket.setTimeout(5000);
+      socket.on('timeout', () => { socket.destroy(); reject(new Error('Printer connection timed out')); });
+      socket.on('error', reject);
+    });
+
+    return { ok: true };
   }
 
   // ── Tax CRUD ─────────────────────────────────────────────────────────────
