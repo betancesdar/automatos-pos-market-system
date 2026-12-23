@@ -97,7 +97,7 @@ jobs:
 
             # ── run pending migrations ───────────────────────────────────────
             echo "→ Running Prisma migrations…"
-            docker compose -f docker-compose.prod.yml exec -T api \
+            docker compose -f docker-compose.prod.yml exec -T minimarket_api_prod \
               npx prisma migrate deploy \
               --schema /app/packages/database/prisma/schema.prisma
 
