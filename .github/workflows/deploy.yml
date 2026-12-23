@@ -86,6 +86,15 @@ jobs:
             echo "→ Rebuilding containers…"
             docker compose -f docker-compose.prod.yml up -d --build
 
+            # ── wait for API container to be running ────────────────────────
+            echo "→ Waiting for API container to start…"
+            for i in $(seq 1 12); do
+              sleep 5
+              API_STATE=$(docker inspect --format='{{.State.Running}}' minimarket_api_prod 2>/dev/null || echo "false")
+              echo "   attempt $i/12 → running=$API_STATE"
+              if [ "$API_STATE" = "true" ]; then break; fi
+            done
+
             # ── run pending migrations ───────────────────────────────────────
             echo "→ Running Prisma migrations…"
             docker compose -f docker-compose.prod.yml exec -T api \
