@@ -78,7 +78,8 @@ jobs:
 
             # ── pull new code ────────────────────────────────────────────────
             echo "→ Pulling production branch…"
-            git pull origin production
+            git fetch origin production
+            git reset --hard origin/production
             NEW_SHA=$(git rev-parse HEAD)
             echo "→ New commit: $NEW_SHA"
 
