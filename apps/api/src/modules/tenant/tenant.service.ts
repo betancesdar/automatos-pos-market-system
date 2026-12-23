@@ -46,6 +46,7 @@ const VALID_EXPORT_FORMATS = ['txt', 'xlsx'];
 const VALID_DGII_FORMATS = ['606', '607', '608', 'IT1', '623'];
 const VALID_TAX_CODES = ['ITBIS_18', 'ITBIS_16', 'EXENTO', 'TASA_0'];
 const VALID_TAX_TYPES = ['ITBIS', 'ISC', 'PropinalLegal', 'ExentoE', 'NoFacturable', 'CDT', 'Otro'];
+const VALID_RETENTION_TYPES = ['RetencionITBIS', 'RetencionISR', 'Otro'];
 
 export interface TaxInput {
   nombre: string;
@@ -54,6 +55,17 @@ export interface TaxInput {
   impuestoAcreditable?: boolean;
   cuentaContableVentas: string;
   cuentaContableCompras: string;
+  descripcion?: string;
+}
+
+export interface RetentionInput {
+  nombre: string;
+  tipo: string;
+  tipoDgii?: string;
+  porcentaje: number;
+  cuentaContableVentas?: string;
+  cuentaContableCompras?: string;
+  cuentaContableAsumidas?: string;
   descripcion?: string;
 }
 
@@ -299,5 +311,132 @@ export class TenantService {
     if (data.porcentaje < 0 || data.porcentaje > 100) throw new BadRequestException('Porcentaje inválido');
     if (!data.cuentaContableVentas) throw new BadRequestException('Cuenta contable ventas requerida');
     if (!data.cuentaContableCompras) throw new BadRequestException('Cuenta contable compras requerida');
+  }
+
+  // ── Retention CRUD ────────────────────────────────────────────────────────
+
+  private readonly DEFAULT_RETENTIONS = [
+    { nombre: 'Retención ITBIS 30%',  tipo: 'RetencionITBIS', tipoDgii: null, porcentaje: 30,  cuentaContableVentas: 'Retención de ITBIS a favor', cuentaContableCompras: 'Retención ITBIS por pagar', cuentaContableAsumidas: 'Retenciones asumidas' },
+    { nombre: 'Retención ITBIS 75%',  tipo: 'RetencionITBIS', tipoDgii: null, porcentaje: 75,  cuentaContableVentas: 'Retención de ITBIS a favor', cuentaContableCompras: 'Retención ITBIS por pagar', cuentaContableAsumidas: 'Retenciones asumidas' },
+    { nombre: 'Retención ITBIS 100%', tipo: 'RetencionITBIS', tipoDgii: null, porcentaje: 100, cuentaContableVentas: 'Retención de ITBIS a favor', cuentaContableCompras: 'Retención ITBIS por pagar', cuentaContableAsumidas: 'Retenciones asumidas' },
+    { nombre: 'Alquileres del 10%', tipo: 'RetencionISR', tipoDgii: 'Alquileres', porcentaje: 10, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Alquileres del 15%', tipo: 'RetencionISR', tipoDgii: 'Alquileres', porcentaje: 15, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Honorarios por servicios del 10%', tipo: 'RetencionISR', tipoDgii: 'Honorarios por servicios independiente', porcentaje: 10, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Honorarios por servicios del 15%', tipo: 'RetencionISR', tipoDgii: 'Honorarios por servicios independiente', porcentaje: 15, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Otras rentas Ley 11-92 del 10%', tipo: 'RetencionISR', tipoDgii: 'Otras rentas (Ley 11-92, Art. 309 lit. modificado por Ley 30-26)', porcentaje: 10, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Otras rentas Ley 11-92 del 15%', tipo: 'RetencionISR', tipoDgii: 'Otras rentas (Ley 11-92, Art. 309 lit. modificado por Ley 30-26)', porcentaje: 15, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Otras rentas Decreto 139-98 del 2%', tipo: 'RetencionISR', tipoDgii: 'Otras rentas (decreto 139-98, Art. 70 lit. a y b)', porcentaje: 2, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Otras rentas Decreto 139-98 del 3%', tipo: 'RetencionISR', tipoDgii: 'Otras rentas (decreto 139-98, Art. 70 lit. a y b)', porcentaje: 3, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Otras retenciones Norma 07-2007 del 2%', tipo: 'RetencionISR', tipoDgii: 'Otras retenciones (Norma 07-2007 modificado por ley 30-26)', porcentaje: 2, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Otras retenciones Norma 07-2007 del 3%', tipo: 'RetencionISR', tipoDgii: 'Otras retenciones (Norma 07-2007 modificado por ley 30-26)', porcentaje: 3, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Premios Ley 253-12 del 25%', tipo: 'RetencionISR', tipoDgii: 'Premios (Ley 253-12)', porcentaje: 25, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Transferencia de título y propiedades del 2%', tipo: 'RetencionISR', tipoDgii: 'Transferencia de título y propiedades', porcentaje: 2, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Dividendos del 10%', tipo: 'RetencionISR', tipoDgii: 'Dividendos (Ley 253-12)', porcentaje: 10, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Intereses jurídicas no residentes Ley 253-12 del 10%', tipo: 'RetencionISR', tipoDgii: 'Intereses a persona jurídicas o entidades no residentes (Ley 253-12)', porcentaje: 10, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Intereses jurídicas no residentes Ley 57-2007 del 5%', tipo: 'RetencionISR', tipoDgii: 'Intereses a persona jurídicas o entidades no residentes (Ley 57-2007)', porcentaje: 5, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Intereses físicas no residentes Ley 253-12 del 10%', tipo: 'RetencionISR', tipoDgii: 'Intereses a personas físicas no residente (Ley 253-12)', porcentaje: 10, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Intereses físicas no residentes Ley 57-2007 del 5%', tipo: 'RetencionISR', tipoDgii: 'Intereses a personas físicas no residente (Leyes 57-2007 y 253-12)', porcentaje: 5, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Remesas al exterior Ley 253-12 del 27%', tipo: 'RetencionISR', tipoDgii: 'Remesas al exterior (Ley 253-12)', porcentaje: 27, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Intereses no financieras a físicas residentes del 10%', tipo: 'RetencionISR', tipoDgii: 'Intereses pagados por entidades no financieras a personas físicas residentes (Ley 253-12)', porcentaje: 10, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Pagos a proveedores del estado del 5%', tipo: 'RetencionISR', tipoDgii: 'Pagos a proveedores del estado (Ley 253-12)', porcentaje: 5, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Juegos telefónicos del 5%', tipo: 'RetencionISR', tipoDgii: 'Juegos telefónicos (Norma 08-2011)', porcentaje: 5, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Ganancia de capital del 1%', tipo: 'RetencionISR', tipoDgii: 'Ganancia de capital (Norma 07-2011)', porcentaje: 1, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Juegos vía internet del 10%', tipo: 'RetencionISR', tipoDgii: 'Juegos vía internet (Ley 139-11, Art. 7)', porcentaje: 10, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Intereses financieras a jurídicas residentes del 1%', tipo: 'RetencionISR', tipoDgii: 'Interés pagados por entidades financieras a personas jurídicas, residentes (Norma 13-2011)', porcentaje: 1, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Intereses financieras a físicas residentes del 10%', tipo: 'RetencionISR', tipoDgii: 'Interés pagados por entidades financieras a personas jurídicas, residentes (Ley 253-12)', porcentaje: 10, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Ganadería carne bovina informal Norma 04-25 del 1%', tipo: 'RetencionISR', tipoDgii: 'Adquisición de bienes de personas físicas dedicadas al subsector de ganadería de carne bovina que son proveedores informales (Norma 04-25)', porcentaje: 1, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Regalías a no residentes Ley 30-26 del 15%', tipo: 'RetencionISR', tipoDgii: 'Regalías o derechos pagados a no residente (Art. 305-2 introducido por la Ley 30-26)', porcentaje: 15, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Licencias software y publicidad no residentes del 15%', tipo: 'RetencionISR', tipoDgii: 'Regalías o derechos pagados a no residente (Art. 305-2 introducido por la Ley 30-26)', porcentaje: 15, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+    { nombre: 'Remesas al exterior +1,000M Ley 30-26 del 30%', tipo: 'RetencionISR', tipoDgii: 'Remesas al exterior (Mayores a 1,000 millones - Ley 30-26)', porcentaje: 30, cuentaContableVentas: 'Retención de ISR a favor', cuentaContableCompras: 'Retención ISR por pagar', cuentaContableAsumidas: null },
+  ];
+
+  async listRetentions(tenantId: string) {
+    const count = await this.prisma.retencion.count({ where: { tenantId } });
+    if (count === 0) {
+      await this.prisma.retencion.createMany({
+        data: this.DEFAULT_RETENTIONS.map((r) => ({
+          tenantId,
+          nombre: r.nombre,
+          tipo: r.tipo,
+          tipoDgii: r.tipoDgii ?? null,
+          porcentaje: D(r.porcentaje),
+          cuentaContableVentas: r.cuentaContableVentas,
+          cuentaContableCompras: r.cuentaContableCompras,
+          cuentaContableAsumidas: r.cuentaContableAsumidas ?? null,
+        })),
+      });
+    }
+    const retentions = await this.prisma.retencion.findMany({
+      where: { tenantId },
+      orderBy: { createdAt: 'asc' },
+    });
+    return retentions.map((r) => ({ ...r, porcentaje: Number(r.porcentaje) }));
+  }
+
+  async createRetention(tenantId: string, data: RetentionInput) {
+    this.validateRetentionInput(data);
+    const r = await this.prisma.retencion.create({
+      data: {
+        tenantId,
+        nombre: data.nombre.trim(),
+        tipo: data.tipo,
+        tipoDgii: data.tipoDgii?.trim() || null,
+        porcentaje: D(data.porcentaje),
+        cuentaContableVentas: data.cuentaContableVentas?.trim() || null,
+        cuentaContableCompras: data.cuentaContableCompras?.trim() || null,
+        cuentaContableAsumidas: data.cuentaContableAsumidas?.trim() || null,
+        descripcion: data.descripcion?.trim() || null,
+      },
+    });
+    return { ...r, porcentaje: Number(r.porcentaje) };
+  }
+
+  async updateRetention(tenantId: string, retentionId: string, data: RetentionInput) {
+    this.validateRetentionInput(data);
+    await this.findRetention(tenantId, retentionId);
+    const r = await this.prisma.retencion.update({
+      where: { id: retentionId },
+      data: {
+        nombre: data.nombre.trim(),
+        tipo: data.tipo,
+        tipoDgii: data.tipoDgii?.trim() || null,
+        porcentaje: D(data.porcentaje),
+        cuentaContableVentas: data.cuentaContableVentas?.trim() || null,
+        cuentaContableCompras: data.cuentaContableCompras?.trim() || null,
+        cuentaContableAsumidas: data.cuentaContableAsumidas?.trim() || null,
+        descripcion: data.descripcion?.trim() || null,
+      },
+    });
+    return { ...r, porcentaje: Number(r.porcentaje) };
+  }
+
+  async toggleRetention(tenantId: string, retentionId: string) {
+    const r = await this.findRetention(tenantId, retentionId);
+    const updated = await this.prisma.retencion.update({
+      where: { id: retentionId },
+      data: { activo: !r.activo },
+    });
+    return { ...updated, porcentaje: Number(updated.porcentaje) };
+  }
+
+  async deleteRetention(tenantId: string, retentionId: string) {
+    await this.findRetention(tenantId, retentionId);
+    await this.prisma.retencion.delete({ where: { id: retentionId } });
+    return { ok: true };
+  }
+
+  private async findRetention(tenantId: string, retentionId: string) {
+    const r = await this.prisma.retencion.findFirst({ where: { id: retentionId, tenantId } });
+    if (!r) throw new NotFoundException('Retención no encontrada');
+    return r;
+  }
+
+  private validateRetentionInput(data: RetentionInput) {
+    if (!data.nombre?.trim()) throw new BadRequestException('El nombre es requerido');
+    if (!VALID_RETENTION_TYPES.includes(data.tipo)) throw new BadRequestException('Tipo de retención inválido');
+    if (data.tipo === 'RetencionISR' && !data.tipoDgii?.trim()) {
+      throw new BadRequestException('El tipo de retención ante la DGII es requerido para Retención de ISR');
+    }
+    if (data.porcentaje < 0 || data.porcentaje > 100) throw new BadRequestException('Porcentaje inválido');
   }
 }

@@ -89,6 +89,41 @@ function Badge({ label, color }: { label: string; color: 'indigo' | 'emerald' | 
   return <span className={`rounded px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>;
 }
 
+/* ── Shared pagination ───────────────────────────────────────────── */
+function TablePagination({ total, page, perPage, onPage, onPerPage }: {
+  total: number; page: number; perPage: number;
+  onPage: (p: number) => void; onPerPage: (n: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / perPage));
+  const from = total === 0 ? 0 : (page - 1) * perPage + 1;
+  const to = Math.min(page * perPage, total);
+  const goTo = (p: number) => { if (p >= 1 && p <= totalPages) onPage(p); };
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-sm text-slate-500">
+      <div className="flex items-center gap-2">
+        <span>Ítems por página:</span>
+        <select value={perPage} onChange={(e) => { onPerPage(Number(e.target.value)); onPage(1); }}
+          className="rounded-lg border border-slate-200 px-2 py-1 text-sm outline-none focus:border-indigo-400">
+          {[10, 20, 30].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <span className="text-slate-400">{from}–{to} de {total}</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span>Página</span>
+        <input type="number" min={1} max={totalPages} value={page}
+          onChange={(e) => goTo(Number(e.target.value))}
+          className="w-12 rounded-lg border border-slate-200 px-2 py-1 text-center text-sm outline-none focus:border-indigo-400" />
+        <span>de {totalPages}</span>
+        <button disabled={page === 1} onClick={() => goTo(page - 1)}
+          className="rounded-lg border border-slate-200 px-2.5 py-1 disabled:opacity-40 hover:bg-slate-50">&lt;</button>
+        <button disabled={page >= totalPages} onClick={() => goTo(page + 1)}
+          className="rounded-lg border border-slate-200 px-2.5 py-1 disabled:opacity-40 hover:bg-slate-50">&gt;</button>
+      </div>
+    </div>
+  );
+}
+
 /* ── Tax table types & constants ─────────────────────────────────── */
 interface Tax {
   id: string;
@@ -238,7 +273,7 @@ function TaxesTab({ tenantId }: { tenantId: string }) {
   const [modal, setModal] = useState<{ open: boolean; tax: Tax | null }>({ open: false, tax: null });
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const PER_PAGE = 10;
+  const [perPage, setPerPage] = useState(10);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -254,7 +289,7 @@ function TaxesTab({ tenantId }: { tenantId: string }) {
     TAX_TIPO_LABELS[t.tipo]?.toLowerCase().includes(search.toLowerCase())
   );
   const total = filtered.length;
-  const paged = filtered.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+  const paged = filtered.slice((page - 1) * perPage, page * perPage);
 
   const handleSave = async (data: typeof EMPTY_FORM) => {
     if (modal.tax) {
@@ -357,58 +392,350 @@ function TaxesTab({ tenantId }: { tenantId: string }) {
             </table>
           </div>
         )}
-        {/* Pagination */}
-        {total > PER_PAGE && (
-          <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-sm text-slate-500">
-            <span>{(page - 1) * PER_PAGE + 1}–{Math.min(page * PER_PAGE, total)} de {total}</span>
-            <div className="flex gap-1">
-              <button disabled={page === 1} onClick={() => setPage(page - 1)}
-                className="rounded-lg border border-slate-200 px-2.5 py-1 disabled:opacity-40 hover:bg-slate-50">&lt;</button>
-              <button disabled={page * PER_PAGE >= total} onClick={() => setPage(page + 1)}
-                className="rounded-lg border border-slate-200 px-2.5 py-1 disabled:opacity-40 hover:bg-slate-50">&gt;</button>
+        <TablePagination total={total} page={page} perPage={perPage}
+          onPage={setPage} onPerPage={(n) => { setPerPage(n); setPage(1); }} />
+      </div>
+    </div>
+  );
+}
+
+/* ── Retention types & constants ─────────────────────────────────── */
+interface Retencion {
+  id: string;
+  nombre: string;
+  tipo: string;
+  tipoDgii: string | null;
+  porcentaje: number;
+  cuentaContableVentas: string | null;
+  cuentaContableCompras: string | null;
+  cuentaContableAsumidas: string | null;
+  descripcion: string | null;
+  activo: boolean;
+}
+
+const RET_TIPO_LABELS: Record<string, string> = {
+  RetencionITBIS: 'Retención ITBIS',
+  RetencionISR: 'Retención de ISR',
+  Otro: 'Otro tipo de retenciones',
+};
+
+const TIPO_DGII_OPTIONS = [
+  'Alquileres',
+  'Honorarios por servicios independiente',
+  'Otras rentas (Ley 11-92, Art. 309 lit. modificado por Ley 30-26)',
+  'Otras rentas (decreto 139-98, Art. 70 lit. a y b)',
+  'Pagos a proveedores del estado (Ley 253-12)',
+  'Juegos telefónicos (Norma 08-2011)',
+  'Premios (Ley 253-12)',
+  'Transferencia de título y propiedades',
+  'Dividendos (Ley 253-12)',
+  'Intereses a persona jurídicas o entidades no residentes (Ley 253-12)',
+  'Intereses a persona jurídicas o entidades no residentes (Ley 57-2007)',
+  'Intereses a personas físicas no residente (Ley 253-12)',
+  'Intereses a personas físicas no residente (Leyes 57-2007 y 253-12)',
+  'Intereses pagados por entidades no financieras a personas físicas residentes (Ley 253-12)',
+  'Ganancia de capital (Norma 07-2011)',
+  'Juegos vía internet (Ley 139-11, Art. 7)',
+  'Otras retenciones (Norma 07-2007 modificado por ley 30-26)',
+  'Interés pagados por entidades financieras a personas jurídicas, residentes (Norma 13-2011)',
+  'Interés pagados por entidades financieras a personas jurídicas, residentes (Ley 253-12)',
+  'Adquisición de bienes de personas físicas dedicadas al subsector de ganadería de carne bovina que son proveedores informales (Norma 04-25)',
+  'Regalías o derechos pagados a no residente (Art. 305-2 introducido por la Ley 30-26)',
+  'Remesas al exterior (Ley 253-12)',
+  'Remesas al exterior (Mayores a 1,000 millones - Ley 30-26)',
+];
+
+function defaultRetentionAccounts(tipo: string) {
+  if (tipo === 'RetencionITBIS') return { cuentaContableVentas: 'Retención de ITBIS a favor', cuentaContableCompras: 'Retención ITBIS por pagar', cuentaContableAsumidas: 'Retenciones asumidas' };
+  if (tipo === 'RetencionISR')  return { cuentaContableVentas: 'Retención de ISR a favor',  cuentaContableCompras: 'Retención ISR por pagar',  cuentaContableAsumidas: '' };
+  return { cuentaContableVentas: 'Otro tipo de retención a favor', cuentaContableCompras: '', cuentaContableAsumidas: '' };
+}
+
+const EMPTY_RET_FORM = {
+  nombre: '', tipo: 'RetencionITBIS', tipoDgii: '', porcentaje: 30, descripcion: '',
+  ...defaultRetentionAccounts('RetencionITBIS'),
+};
+
+/* ── Retention Modal ─────────────────────────────────────────────── */
+function RetentionModal({ retention, onClose, onSave }: {
+  retention: Retencion | null;
+  onClose: () => void;
+  onSave: (data: typeof EMPTY_RET_FORM) => Promise<void>;
+}) {
+  const [form, setForm] = useState(retention ? {
+    nombre: retention.nombre, tipo: retention.tipo, tipoDgii: retention.tipoDgii ?? '',
+    porcentaje: retention.porcentaje, descripcion: retention.descripcion ?? '',
+    cuentaContableVentas: retention.cuentaContableVentas ?? '',
+    cuentaContableCompras: retention.cuentaContableCompras ?? '',
+    cuentaContableAsumidas: retention.cuentaContableAsumidas ?? '',
+  } : { ...EMPTY_RET_FORM });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  const f = (k: string, v: unknown) => setForm((s) => ({ ...s, [k]: v }));
+
+  const changeTipo = (tipo: string) => {
+    setForm((s) => ({ ...s, tipo, tipoDgii: '', ...defaultRetentionAccounts(tipo) }));
+  };
+
+  const submit = async () => {
+    setSaving(true);
+    setError('');
+    try { await onSave(form); onClose(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Error guardando'); }
+    finally { setSaving(false); }
+  };
+
+  const isITBIS = form.tipo === 'RetencionITBIS';
+  const isISR   = form.tipo === 'RetencionISR';
+  const isOtro  = form.tipo === 'Otro';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+          <h3 className="text-base font-bold text-slate-900">{retention ? 'Editar retención' : 'Nueva retención'}</h3>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600">✕</button>
+        </div>
+        <div className="space-y-4 overflow-y-auto px-6 py-5" style={{ maxHeight: '72vh' }}>
+          {error && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Nombre *</label>
+            <input value={form.nombre} onChange={(e) => f('nombre', e.target.value)} placeholder="Nombre de la retención"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Tipo *</label>
+            <select value={form.tipo} onChange={(e) => changeTipo(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+              {Object.entries(RET_TIPO_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+
+          {isISR && (
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Tipo de retención ante la DGII *</label>
+              <select value={form.tipoDgii} onChange={(e) => f('tipoDgii', e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+                <option value="">Seleccione un tipo de retención ante la DGII</option>
+                {TIPO_DGII_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+              </select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Porcentaje *</label>
+              <div className="relative">
+                <input type="number" min="0" max="100" step="0.01" value={form.porcentaje}
+                  onChange={(e) => f('porcentaje', Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-7 text-sm outline-none focus:border-indigo-500" />
+                <span className="absolute right-3 top-2 text-sm text-slate-400">%</span>
+              </div>
             </div>
           </div>
-        )}
+
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Descripción</label>
+            <textarea value={form.descripcion} onChange={(e) => f('descripcion', e.target.value)} rows={2}
+              className="w-full resize-none rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+          </div>
+
+          {/* Advanced section */}
+          <div className="rounded-lg border border-slate-200">
+            <button type="button" onClick={() => setShowAdvanced((v) => !v)}
+              className="flex w-full items-center justify-between px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              <span>Opciones avanzadas</span>
+              <span className={`transition-transform duration-150 ${showAdvanced ? 'rotate-180' : ''}`}>▾</span>
+            </button>
+            {showAdvanced && (
+              <div className="space-y-4 border-t border-slate-100 px-4 py-4">
+                {(isITBIS || isISR) && (
+                  <>
+                    <div>
+                      <label className="mb-1 block text-sm font-medium text-slate-700">Cuenta contable para ventas</label>
+                      <select value={form.cuentaContableVentas} onChange={(e) => f('cuentaContableVentas', e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+                        <option disabled value="Activos por retenciones a favor" className="text-slate-400">Activos por retenciones a favor</option>
+                        <option disabled value="Retenciones a favor" className="text-slate-400">Retenciones a favor</option>
+                        <option value="Retención de ITBIS a favor">Retención de ITBIS a favor</option>
+                        <option value="Retención de ISR a favor">Retención de ISR a favor</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-sm font-medium text-slate-700">Cuenta contable para compras</label>
+                      <select value={form.cuentaContableCompras} onChange={(e) => f('cuentaContableCompras', e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+                        <option disabled value="Pasivos por retenciones corrientes" className="text-slate-400">Pasivos por retenciones corrientes</option>
+                        <option disabled value="Retenciones por pagar" className="text-slate-400">Retenciones por pagar</option>
+                        <option value="Retención ITBIS por pagar">Retención ITBIS por pagar</option>
+                        <option value="Retención ISR por pagar">Retención ISR por pagar</option>
+                      </select>
+                    </div>
+                    {isITBIS && (
+                      <div>
+                        <label className="mb-1 block text-sm font-medium text-slate-700">Cuenta contable para retenciones asumidas</label>
+                        <select value={form.cuentaContableAsumidas} onChange={(e) => f('cuentaContableAsumidas', e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+                          <option value="Retenciones asumidas">Retenciones asumidas</option>
+                        </select>
+                      </div>
+                    )}
+                  </>
+                )}
+                {isOtro && (
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-slate-700">Cuenta contable para ventas</label>
+                    <select value={form.cuentaContableVentas}
+                      className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500">
+                      <option value="Otro tipo de retención a favor">Otro tipo de retención a favor</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="flex justify-end gap-3 border-t border-slate-100 px-6 py-4">
+          <button onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancelar</button>
+          <button onClick={submit} disabled={saving}
+            className="rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+            {saving ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
 /* ── Tab: Retenciones ────────────────────────────────────────────── */
-function RetentionsTab({ cfg, patch, saving }: { cfg: FiscalConfig; patch: (d: Partial<FiscalConfig>) => void; saving: boolean }) {
-  return (
-    <div className="space-y-5">
-      <SectionCard title="Retención ISR (Impuesto sobre la Renta)" description="Se aplica a compras a proveedores según el Código Tributario dominicano.">
-        <FieldRow label="Aplicar retención ISR en compras" hint="Genera el Formato 623 / IR-17 en Contabilidad. Las nuevas compras calcularán la retención automáticamente.">
-          <Toggle disabled={saving} checked={cfg.applyIsrRetention} onChange={(v) => patch({ applyIsrRetention: v })} />
-        </FieldRow>
-        <div className={`mt-4 transition-opacity duration-200 ${cfg.applyIsrRetention ? 'opacity-100' : 'pointer-events-none opacity-40'}`}>
-          <label className="mb-1 block text-sm font-medium text-slate-700">Porcentaje de retención ISR</label>
-          <div className="flex items-center gap-2">
-            <input type="number" min="0" max="100" disabled={saving} value={cfg.isrRetentionPct}
-              onChange={(e) => patch({ isrRetentionPct: Number(e.target.value) })}
-              className="w-24 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 disabled:opacity-50" />
-            <span className="text-sm text-slate-500">%</span>
-          </div>
-          <p className="mt-1 text-xs text-slate-400">Valor estándar: 10 % para personas jurídicas.</p>
-        </div>
-      </SectionCard>
+function RetentionsTab({ tenantId }: { tenantId: string }) {
+  const [retentions, setRetentions] = useState<Retencion[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [modal, setModal] = useState<{ open: boolean; ret: Retencion | null }>({ open: false, ret: null });
+  const [menuOpen, setMenuOpen] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(30);
 
-      <SectionCard title="Retención ITBIS" description="Aplica cuando tu empresa está designada como agente de retención de ITBIS.">
-        <FieldRow label="Aplicar retención ITBIS en compras" hint="Las nuevas compras calcularán la retención automáticamente sobre el ITBIS de la factura.">
-          <Toggle disabled={saving} checked={cfg.applyItbisRetention} onChange={(v) => patch({ applyItbisRetention: v })} />
-        </FieldRow>
-        <div className={`mt-4 transition-opacity duration-200 ${cfg.applyItbisRetention ? 'opacity-100' : 'pointer-events-none opacity-40'}`}>
-          <label className="mb-1 block text-sm font-medium text-slate-700">Porcentaje de retención ITBIS</label>
-          <div className="flex items-center gap-2">
-            <input type="number" min="0" max="100" disabled={saving} value={cfg.itbisRetentionPct}
-              onChange={(e) => patch({ itbisRetentionPct: Number(e.target.value) })}
-              className="w-24 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 disabled:opacity-50" />
-            <span className="text-sm text-slate-500">%</span>
-          </div>
-          <p className="mt-1 text-xs text-slate-400">Valor estándar: 30 % del ITBIS de la factura.</p>
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setRetentions(await apiFetch<Retencion[]>('/tenant/retentions', tenantId)); }
+    catch { /* silent */ }
+    finally { setLoading(false); }
+  }, [tenantId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const filtered = retentions.filter((r) =>
+    r.nombre.toLowerCase().includes(search.toLowerCase()) ||
+    RET_TIPO_LABELS[r.tipo]?.toLowerCase().includes(search.toLowerCase())
+  );
+  const total = filtered.length;
+  const paged = filtered.slice((page - 1) * perPage, page * perPage);
+
+  const handleSave = async (data: typeof EMPTY_RET_FORM) => {
+    if (modal.ret) {
+      const updated = await apiFetch<Retencion>(`/tenant/retentions/${modal.ret.id}`, tenantId, { method: 'PUT', body: JSON.stringify(data) });
+      setRetentions((s) => s.map((r) => r.id === updated.id ? updated : r));
+    } else {
+      const created = await apiFetch<Retencion>('/tenant/retentions', tenantId, { method: 'POST', body: JSON.stringify(data) });
+      setRetentions((s) => [...s, created]);
+    }
+  };
+
+  const handleToggle = async (ret: Retencion) => {
+    setMenuOpen(null);
+    const updated = await apiFetch<Retencion>(`/tenant/retentions/${ret.id}/toggle`, tenantId, { method: 'PATCH' });
+    setRetentions((s) => s.map((r) => r.id === updated.id ? updated : r));
+  };
+
+  const handleDelete = async (ret: Retencion) => {
+    setMenuOpen(null);
+    if (!confirm(`¿Eliminar "${ret.nombre}"?`)) return;
+    await apiFetch(`/tenant/retentions/${ret.id}`, tenantId, { method: 'DELETE' });
+    setRetentions((s) => s.filter((r) => r.id !== ret.id));
+  };
+
+  return (
+    <div>
+      {modal.open && (
+        <RetentionModal retention={modal.ret} onClose={() => setModal({ open: false, ret: null })} onSave={handleSave} />
+      )}
+      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <h4 className="text-base font-bold text-slate-900">Retenciones</h4>
+          <button onClick={() => setModal({ open: true, ret: null })}
+            className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500">
+            + Nueva retención
+          </button>
         </div>
-      </SectionCard>
+        <div className="border-b border-slate-100 px-5 py-3">
+          <div className="relative">
+            <span className="absolute left-3 top-2.5 text-slate-400">🔍</span>
+            <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              placeholder="Buscar" className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-indigo-400" />
+          </div>
+        </div>
+        {loading ? (
+          <div className="py-12 text-center text-sm text-slate-400">Cargando…</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3">Nombre</th>
+                  <th className="px-4 py-3">Porcentaje</th>
+                  <th className="px-4 py-3">Tipo</th>
+                  <th className="px-4 py-3">Descripción</th>
+                  <th className="px-4 py-3">Estado</th>
+                  <th className="px-4 py-3" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-50">
+                {paged.length === 0 ? (
+                  <tr><td colSpan={6} className="py-10 text-center text-sm text-slate-400">Sin resultados</td></tr>
+                ) : paged.map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50/60">
+                    <td className="px-5 py-3 font-medium text-slate-800">{r.nombre}</td>
+                    <td className="px-4 py-3 text-slate-700">{Number(r.porcentaje).toFixed(2)}%</td>
+                    <td className="px-4 py-3 text-slate-600">{RET_TIPO_LABELS[r.tipo] ?? r.tipo}</td>
+                    <td className="max-w-[200px] truncate px-4 py-3 text-slate-500">{r.descripcion ?? '—'}</td>
+                    <td className="px-4 py-3">
+                      {r.activo
+                        ? <span className="inline-flex items-center justify-center rounded-full border-2 border-emerald-500 p-0.5 text-emerald-500">✓</span>
+                        : <span className="text-xs text-slate-400">Inactivo</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="relative">
+                        <button onClick={() => setMenuOpen(menuOpen === r.id ? null : r.id)}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">⋮</button>
+                        {menuOpen === r.id && (
+                          <div className="absolute right-0 z-20 mt-1 w-36 rounded-xl border border-slate-100 bg-white py-1 shadow-xl">
+                            <button onClick={() => { setMenuOpen(null); setModal({ open: true, ret: r }); }}
+                              className="flex w-full items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">✏ Editar</button>
+                            <button onClick={() => handleToggle(r)}
+                              className="flex w-full items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
+                              🔒 {r.activo ? 'Desactivar' : 'Activar'}
+                            </button>
+                            <button onClick={() => handleDelete(r)}
+                              className="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50">🗑 Eliminar</button>
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <TablePagination total={total} page={page} perPage={perPage}
+          onPage={setPage} onPerPage={(n) => { setPerPage(n); setPage(1); }} />
+      </div>
     </div>
   );
 }
@@ -580,14 +907,14 @@ export function TaxesPanel({ tenantId }: { tenantId: string }) {
       ) : (
         <div>
           {active === 'taxes'      && <TaxesTab      tenantId={tenantId} />}
-          {active === 'retentions' && <RetentionsTab cfg={cfg} patch={patch} saving={saving} />}
+          {active === 'retentions' && <RetentionsTab tenantId={tenantId} />}
           {active === 'reports'    && <ReportsTab    cfg={cfg} patch={patch} saving={saving} />}
           {active === 'advanced'   && <AdvancedTab   cfg={cfg} patch={patch} saving={saving} />}
         </div>
       )}
 
       {/* Save button — only for config tabs, not taxes (has its own CRUD) */}
-      {!loading && active !== 'taxes' && (
+      {!loading && active !== 'taxes' && active !== 'retentions' && (
         <div className="flex justify-end border-t border-slate-100 pt-4">
           <button onClick={save} disabled={saving}
             className="rounded-lg bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50">

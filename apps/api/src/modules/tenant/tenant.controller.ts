@@ -1,6 +1,6 @@
 import { Controller, Get, Put, Post, Patch, Delete, Body, Param } from '@nestjs/common';
 import { TenantService } from './tenant.service';
-import type { UpdateFiscalConfigInput, TaxInput } from './tenant.service';
+import type { UpdateFiscalConfigInput, TaxInput, RetentionInput } from './tenant.service';
 import { NcfType } from '@prisma/client';
 import { RequirePermissions } from '../../common/auth.guard';
 import { TenantId } from '../../common/tenant.decorator';
@@ -77,5 +77,36 @@ export class TenantController {
   @Delete('taxes/:id')
   deleteTax(@TenantId() tenantId: string, @Param('id') id: string) {
     return this.tenantService.deleteTax(tenantId, id);
+  }
+
+  // ── Retention endpoints ──────────────────────────────────────────────────
+
+  @Get('retentions')
+  listRetentions(@TenantId() tenantId: string) {
+    return this.tenantService.listRetentions(tenantId);
+  }
+
+  @RequirePermissions('tenant.manage')
+  @Post('retentions')
+  createRetention(@TenantId() tenantId: string, @Body() body: RetentionInput) {
+    return this.tenantService.createRetention(tenantId, body);
+  }
+
+  @RequirePermissions('tenant.manage')
+  @Put('retentions/:id')
+  updateRetention(@TenantId() tenantId: string, @Param('id') id: string, @Body() body: RetentionInput) {
+    return this.tenantService.updateRetention(tenantId, id, body);
+  }
+
+  @RequirePermissions('tenant.manage')
+  @Patch('retentions/:id/toggle')
+  toggleRetention(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.tenantService.toggleRetention(tenantId, id);
+  }
+
+  @RequirePermissions('tenant.manage')
+  @Delete('retentions/:id')
+  deleteRetention(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.tenantService.deleteRetention(tenantId, id);
   }
 }
