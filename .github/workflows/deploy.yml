@@ -1,0 +1,78 @@
+name: Deploy to Production
+
+# Triggers on every push to the production branch.
+# Requires three GitHub Secrets (set in repo Settings → Secrets → Actions):
+#   PROD_SSH_HOST     — IP or hostname of the production server
+#   PROD_SSH_USER     — SSH user (e.g. ubuntu, root, deploy)
+#   PROD_SSH_KEY      — Private SSH key (full content of id_rsa / id_ed25519)
+#
+# Optional secret:
+#   PROD_DEPLOY_PATH  — Absolute path to the repo on the server
+#                       (default: /opt/automatos/minimarket-os)
+
+on:
+  push:
+    branches: [production]
+
+jobs:
+  typecheck:
+    name: TypeScript — zero errors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter database exec prisma generate
+
+      - name: tsc — api
+        run: pnpm --filter api exec tsc --noEmit
+
+      - name: tsc — web
+        run: pnpm --filter web exec tsc --noEmit
+
+  deploy:
+    name: Deploy via SSH
+    needs: typecheck          # only deploy when type checks pass
+    runs-on: ubuntu-latest
+    environment: production   # optional: adds a manual approval gate in GitHub
+
+    steps:
+      - name: Deploy to server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.PROD_SSH_HOST }}
+          username: ${{ secrets.PROD_SSH_USER }}
+          key: ${{ secrets.PROD_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            DEPLOY_PATH="${PROD_DEPLOY_PATH:-/opt/automatos/minimarket-os}"
+            cd "$DEPLOY_PATH"
+
+            echo "→ Pulling latest code…"
+            git pull origin production
+
+            echo "→ Rebuilding and restarting containers…"
+            docker compose -f docker-compose.prod.yml up -d --build
+
+            echo "→ Running pending Prisma migrations…"
+            docker compose -f docker-compose.prod.yml exec -T api \
+              npx prisma migrate deploy --schema /app/packages/database/prisma/schema.prisma
+
+            echo "→ Cleaning up dangling images…"
+            docker image prune -f
+
+            echo "✓ Deploy complete."
+        env:
+          PROD_DEPLOY_PATH: ${{ secrets.PROD_DEPLOY_PATH }}
