@@ -69,7 +69,7 @@ jobs:
           # error also triggers the rollback branch.
           script: |
             set -euo pipefail
-            DEPLOY_PATH="${PROD_DEPLOY_PATH:-/opt/automatos/minimarket-os}"
+            DEPLOY_PATH="${PROD_DEPLOY_PATH:-/root/minimarket-os}"
             cd "$DEPLOY_PATH"
 
             # ── snapshot the current stable commit ──────────────────────────
