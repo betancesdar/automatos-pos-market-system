@@ -137,6 +137,7 @@ export default function POSPage() {
   const [showProducts, setShowProducts] = useState(false);
   // Config del comercio: mostrar productos con foto (grid) o como tabla compacta.
   const [showProductImages, setShowProductImages] = useState(true);
+  const [sellWithoutStock, setSellWithoutStock] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [scannedBarcode, setScannedBarcode] = useState('');
@@ -449,15 +450,23 @@ export default function POSPage() {
       else if (cachedImg === '1') setShowProductImages(true);
     } catch { /* ignore */ }
 
-    apiFetch<{ workflowMode?: string; showProductImages?: boolean }>('/tenant', tenantId)
+    try {
+      const cachedNoStock = window.localStorage.getItem(`mm_nostock_${tenantId}`);
+      if (cachedNoStock === '1') setSellWithoutStock(true);
+    } catch { /* ignore */ }
+
+    apiFetch<{ workflowMode?: string; showProductImages?: boolean; sellWithoutStock?: boolean }>('/tenant', tenantId)
       .then((t) => {
         const mode: WorkflowMode = t.workflowMode === 'BILLER_CASHIER' ? 'BILLER_CASHIER' : 'DIRECT';
         setWorkflowMode(mode);
         const showImg = t.showProductImages !== false;
         setShowProductImages(showImg);
+        const noStockBlock = t.sellWithoutStock === true;
+        setSellWithoutStock(noStockBlock);
         try {
           window.localStorage.setItem(`mm_workflow_${tenantId}`, mode);
           window.localStorage.setItem(`mm_showimg_${tenantId}`, showImg ? '1' : '0');
+          window.localStorage.setItem(`mm_nostock_${tenantId}`, noStockBlock ? '1' : '0');
         } catch { /* ignore */ }
       })
       .catch(() => { /* offline — keep cached mode */ });
@@ -1055,7 +1064,7 @@ export default function POSPage() {
               <button
                 key={p.id}
                 onClick={() => { addToCart(p); onClose?.(); }}
-                disabled={p.stock <= 0}
+                disabled={p.stock <= 0 && !sellWithoutStock}
                 className="group flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white text-left transition-all duration-150 hover:border-zinc-400 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <div className="aspect-square w-full overflow-hidden bg-zinc-50">
@@ -1091,8 +1100,8 @@ export default function POSPage() {
                 {products.map((p) => (
                   <tr
                     key={p.id}
-                    onClick={() => { if (p.stock > 0) { addToCart(p); onClose?.(); } }}
-                    className={`border-b border-zinc-100 ${p.stock <= 0 ? 'opacity-40' : 'cursor-pointer hover:bg-emerald-50'}`}
+                    onClick={() => { if (p.stock > 0 || sellWithoutStock) { addToCart(p); onClose?.(); } }}
+                    className={`border-b border-zinc-100 ${p.stock <= 0 && !sellWithoutStock ? 'opacity-40' : 'cursor-pointer hover:bg-emerald-50'}`}
                   >
                     <td className="px-3 py-2 font-mono text-xs text-zinc-400">{p.sku ?? p.barcode ?? '—'}</td>
                     <td className="px-3 py-2 font-medium text-zinc-800">{p.name}</td>
