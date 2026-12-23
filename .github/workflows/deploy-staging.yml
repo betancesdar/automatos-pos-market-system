@@ -40,6 +40,8 @@ jobs:
 
       - name: Generate Prisma client
         run: pnpm --filter database exec prisma generate
+        env:
+          DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
 
       - name: tsc — api
         run: pnpm --filter api exec tsc --noEmit
