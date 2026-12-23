@@ -89,49 +89,287 @@ function Badge({ label, color }: { label: string; color: 'indigo' | 'emerald' | 
   return <span className={`rounded px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>;
 }
 
-/* ── Tab: Impuestos ──────────────────────────────────────────────── */
-const TAX_TYPES = [
-  { code: 'ITBIS_18', label: 'ITBIS 18%', rate: '18%', color: 'indigo' as const },
-  { code: 'ITBIS_16', label: 'ITBIS 16%', rate: '16%', color: 'amber'  as const },
-  { code: 'EXENTO',   label: 'Exento',    rate: '0%',  color: 'emerald' as const },
-  { code: 'TASA_0',   label: 'Tasa 0%',   rate: '0%',  color: 'slate'   as const },
+/* ── Tax table types & constants ─────────────────────────────────── */
+interface Tax {
+  id: string;
+  nombre: string;
+  tipo: string;
+  porcentaje: number;
+  impuestoAcreditable: boolean;
+  cuentaContableVentas: string;
+  cuentaContableCompras: string;
+  descripcion: string | null;
+  activo: boolean;
+}
+
+const TAX_TIPOS = ['ITBIS', 'ISC', 'PropinalLegal', 'ExentoE', 'NoFacturable', 'CDT', 'Otro'] as const;
+const TAX_TIPO_LABELS: Record<string, string> = {
+  ITBIS: 'ITBIS', ISC: 'ISC', PropinalLegal: 'Propina legal',
+  ExentoE: 'Exento (E)', NoFacturable: 'No Facturable', CDT: 'CDT', Otro: 'Otro',
+};
+const CC_VENTAS = [
+  'Impuestos por pagar', 'Impuesto a las ventas por pagar', 'ITBIS por pagar',
+  'ISC por pagar', 'Propinas por pagar', 'Otros tipos de impuesto por pagar',
+];
+const CC_COMPRAS = [
+  'Impuestos por pagar', 'Impuesto a las ventas por pagar', 'ITBIS por pagar',
+  'ISC por pagar', 'Propinas por pagar', 'Impuestos a favor', 'ITBIS a favor',
+  'ISC a favor', 'Otro tipo de impuesto por pagar', 'Otro tipo de impuesto a favor',
 ];
 
-function TaxesTab({ cfg, patch, saving }: { cfg: FiscalConfig; patch: (d: Partial<FiscalConfig>) => void; saving: boolean }) {
-  const toggleCode = (code: string) => {
-    const next = cfg.enabledTaxCodes.includes(code)
-      ? cfg.enabledTaxCodes.filter((c) => c !== code)
-      : [...cfg.enabledTaxCodes, code];
-    patch({ enabledTaxCodes: next });
+const EMPTY_FORM = {
+  nombre: '', tipo: 'ITBIS', porcentaje: 18, impuestoAcreditable: true,
+  cuentaContableVentas: 'ITBIS por pagar', cuentaContableCompras: 'ITBIS a favor',
+  descripcion: '',
+};
+
+/* ── Tax Modal ───────────────────────────────────────────────────── */
+function TaxModal({ tax, onClose, onSave }: {
+  tax: Tax | null;
+  onClose: () => void;
+  onSave: (data: typeof EMPTY_FORM) => Promise<void>;
+}) {
+  const [form, setForm] = useState(tax ? {
+    nombre: tax.nombre, tipo: tax.tipo, porcentaje: tax.porcentaje,
+    impuestoAcreditable: tax.impuestoAcreditable,
+    cuentaContableVentas: tax.cuentaContableVentas,
+    cuentaContableCompras: tax.cuentaContableCompras,
+    descripcion: tax.descripcion ?? '',
+  } : { ...EMPTY_FORM });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const f = (k: string, v: unknown) => setForm((s) => ({ ...s, [k]: v }));
+
+  const submit = async () => {
+    setSaving(true);
+    setError('');
+    try { await onSave(form); onClose(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Error guardando'); }
+    finally { setSaving(false); }
   };
 
   return (
-    <div className="space-y-5">
-      <SectionCard title="Tipos de impuesto activos" description="Define qué tipos de ITBIS están disponibles al crear productos y facturas.">
-        <div className="divide-y divide-slate-100">
-          {TAX_TYPES.map((t) => (
-            <FieldRow key={t.code} label={t.label} hint={`Tasa: ${t.rate} · Código DGII: ${t.code}`}>
-              <div className="flex items-center gap-3">
-                <Badge label={t.rate} color={t.color} />
-                <Toggle disabled={saving} checked={cfg.enabledTaxCodes.includes(t.code)} onChange={() => toggleCode(t.code)} />
-              </div>
-            </FieldRow>
-          ))}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+          <h3 className="text-base font-bold text-slate-900">{tax ? 'Editar impuesto' : 'Nuevo impuesto'}</h3>
+          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600">✕</button>
         </div>
-      </SectionCard>
+        <div className="space-y-4 overflow-y-auto px-6 py-5" style={{ maxHeight: '70vh' }}>
+          {error && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
 
-      <SectionCard title="Impuesto predeterminado en ventas" description="Tasa que se aplica automáticamente a nuevos productos.">
-        <select
-          disabled={saving}
-          value={String(cfg.defaultTaxPercentage)}
-          onChange={(e) => patch({ defaultTaxPercentage: Number(e.target.value) })}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 disabled:opacity-50"
-        >
-          {TAX_TYPES.map((t) => (
-            <option key={t.code} value={t.code === 'ITBIS_18' ? '18' : t.code === 'ITBIS_16' ? '16' : '0'}>{t.label} ({t.rate})</option>
-          ))}
-        </select>
-      </SectionCard>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Nombre *</label>
+            <input value={form.nombre} onChange={(e) => f('nombre', e.target.value)} placeholder="Nombre del impuesto"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Tipo *</label>
+              <select value={form.tipo} onChange={(e) => f('tipo', e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+                {TAX_TIPOS.map((t) => <option key={t} value={t}>{TAX_TIPO_LABELS[t]}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Porcentaje *</label>
+              <div className="relative">
+                <input type="number" min="0" max="100" step="0.01" value={form.porcentaje}
+                  onChange={(e) => f('porcentaje', Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-7 text-sm outline-none focus:border-indigo-500" />
+                <span className="absolute right-3 top-2 text-sm text-slate-400">%</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-slate-200 px-4 py-3">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium text-slate-700">Impuesto acreditable</span>
+              <div className="group relative">
+                <span className="cursor-help rounded-full bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">?</span>
+                <div className="pointer-events-none absolute bottom-6 left-0 z-10 w-64 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+                  Desactiva esta opción solo si el impuesto aumentará el valor del costo
+                </div>
+              </div>
+            </div>
+            <Toggle checked={form.impuestoAcreditable} onChange={(v) => f('impuestoAcreditable', v)} />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Cuenta contable ventas *</label>
+            <select value={form.cuentaContableVentas} onChange={(e) => f('cuentaContableVentas', e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+              {CC_VENTAS.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Cuenta contable compras *</label>
+            <select value={form.cuentaContableCompras} onChange={(e) => f('cuentaContableCompras', e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+              {CC_COMPRAS.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Descripción</label>
+            <textarea value={form.descripcion} onChange={(e) => f('descripcion', e.target.value)} rows={2}
+              className="w-full resize-none rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+        <div className="flex justify-end gap-3 border-t border-slate-100 px-6 py-4">
+          <button onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancelar</button>
+          <button onClick={submit} disabled={saving}
+            className="rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+            {saving ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Tab: Impuestos ──────────────────────────────────────────────── */
+function TaxesTab({ tenantId }: { tenantId: string }) {
+  const [taxes, setTaxes] = useState<Tax[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [modal, setModal] = useState<{ open: boolean; tax: Tax | null }>({ open: false, tax: null });
+  const [menuOpen, setMenuOpen] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const PER_PAGE = 10;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setTaxes(await apiFetch<Tax[]>('/tenant/taxes', tenantId)); }
+    catch { /* silent */ }
+    finally { setLoading(false); }
+  }, [tenantId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const filtered = taxes.filter((t) =>
+    t.nombre.toLowerCase().includes(search.toLowerCase()) ||
+    TAX_TIPO_LABELS[t.tipo]?.toLowerCase().includes(search.toLowerCase())
+  );
+  const total = filtered.length;
+  const paged = filtered.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+
+  const handleSave = async (data: typeof EMPTY_FORM) => {
+    if (modal.tax) {
+      const updated = await apiFetch<Tax>(`/tenant/taxes/${modal.tax.id}`, tenantId, { method: 'PUT', body: JSON.stringify(data) });
+      setTaxes((s) => s.map((t) => t.id === updated.id ? updated : t));
+    } else {
+      const created = await apiFetch<Tax>('/tenant/taxes', tenantId, { method: 'POST', body: JSON.stringify(data) });
+      setTaxes((s) => [...s, created]);
+    }
+  };
+
+  const handleToggle = async (tax: Tax) => {
+    setMenuOpen(null);
+    const updated = await apiFetch<Tax>(`/tenant/taxes/${tax.id}/toggle`, tenantId, { method: 'PATCH' });
+    setTaxes((s) => s.map((t) => t.id === updated.id ? updated : t));
+  };
+
+  const handleDelete = async (tax: Tax) => {
+    setMenuOpen(null);
+    if (!confirm(`¿Eliminar "${tax.nombre}"?`)) return;
+    await apiFetch(`/tenant/taxes/${tax.id}`, tenantId, { method: 'DELETE' });
+    setTaxes((s) => s.filter((t) => t.id !== tax.id));
+  };
+
+  return (
+    <div>
+      {modal.open && (
+        <TaxModal tax={modal.tax} onClose={() => setModal({ open: false, tax: null })} onSave={handleSave} />
+      )}
+      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <h4 className="text-base font-bold text-slate-900">Impuestos</h4>
+          <button onClick={() => setModal({ open: true, tax: null })}
+            className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500">
+            + Nuevo impuesto
+          </button>
+        </div>
+        {/* Search */}
+        <div className="border-b border-slate-100 px-5 py-3">
+          <div className="relative">
+            <span className="absolute left-3 top-2.5 text-slate-400">🔍</span>
+            <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              placeholder="Buscar" className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-indigo-400" />
+          </div>
+        </div>
+        {/* Table */}
+        {loading ? (
+          <div className="py-12 text-center text-sm text-slate-400">Cargando…</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3">Nombre</th>
+                  <th className="px-4 py-3">Tipo</th>
+                  <th className="px-4 py-3">Porcentaje</th>
+                  <th className="px-4 py-3">Imp. acreditable</th>
+                  <th className="px-4 py-3">Descripción</th>
+                  <th className="px-4 py-3">Activo</th>
+                  <th className="px-4 py-3" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-50">
+                {paged.length === 0 ? (
+                  <tr><td colSpan={7} className="py-10 text-center text-sm text-slate-400">Sin resultados</td></tr>
+                ) : paged.map((t) => (
+                  <tr key={t.id} className="hover:bg-slate-50/60">
+                    <td className="px-5 py-3 font-medium text-slate-800">{t.nombre}</td>
+                    <td className="px-4 py-3 text-slate-600">{TAX_TIPO_LABELS[t.tipo] ?? t.tipo}</td>
+                    <td className="px-4 py-3 text-slate-700">{Number(t.porcentaje).toFixed(2)}%</td>
+                    <td className="px-4 py-3 text-slate-600">{t.impuestoAcreditable ? 'Sí' : 'No'}</td>
+                    <td className="max-w-[180px] truncate px-4 py-3 text-slate-500">{t.descripcion ?? '—'}</td>
+                    <td className="px-4 py-3">
+                      {t.activo
+                        ? <span className="inline-flex items-center justify-center rounded-full border-2 border-emerald-500 p-0.5 text-emerald-500">✓</span>
+                        : <span className="text-xs text-slate-400">Inactivo</span>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="relative">
+                        <button onClick={() => setMenuOpen(menuOpen === t.id ? null : t.id)}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">⋮</button>
+                        {menuOpen === t.id && (
+                          <div className="absolute right-0 z-20 mt-1 w-36 rounded-xl border border-slate-100 bg-white py-1 shadow-xl">
+                            <button onClick={() => { setMenuOpen(null); setModal({ open: true, tax: t }); }}
+                              className="flex w-full items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">✏ Editar</button>
+                            <button onClick={() => handleToggle(t)}
+                              className="flex w-full items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
+                              🔒 {t.activo ? 'Desactivar' : 'Activar'}
+                            </button>
+                            <button onClick={() => handleDelete(t)}
+                              className="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50">🗑 Eliminar</button>
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {/* Pagination */}
+        {total > PER_PAGE && (
+          <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-sm text-slate-500">
+            <span>{(page - 1) * PER_PAGE + 1}–{Math.min(page * PER_PAGE, total)} de {total}</span>
+            <div className="flex gap-1">
+              <button disabled={page === 1} onClick={() => setPage(page - 1)}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 disabled:opacity-40 hover:bg-slate-50">&lt;</button>
+              <button disabled={page * PER_PAGE >= total} onClick={() => setPage(page + 1)}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 disabled:opacity-40 hover:bg-slate-50">&gt;</button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -341,15 +579,15 @@ export function TaxesPanel({ tenantId }: { tenantId: string }) {
         <div className="py-12 text-center text-sm text-slate-400">Cargando configuración…</div>
       ) : (
         <div>
-          {active === 'taxes'      && <TaxesTab      cfg={cfg} patch={patch} saving={saving} />}
+          {active === 'taxes'      && <TaxesTab      tenantId={tenantId} />}
           {active === 'retentions' && <RetentionsTab cfg={cfg} patch={patch} saving={saving} />}
           {active === 'reports'    && <ReportsTab    cfg={cfg} patch={patch} saving={saving} />}
           {active === 'advanced'   && <AdvancedTab   cfg={cfg} patch={patch} saving={saving} />}
         </div>
       )}
 
-      {/* Save button — always visible at bottom */}
-      {!loading && (
+      {/* Save button — only for config tabs, not taxes (has its own CRUD) */}
+      {!loading && active !== 'taxes' && (
         <div className="flex justify-end border-t border-slate-100 pt-4">
           <button onClick={save} disabled={saving}
             className="rounded-lg bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50">

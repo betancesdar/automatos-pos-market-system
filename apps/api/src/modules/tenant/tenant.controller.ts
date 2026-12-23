@@ -1,6 +1,6 @@
-import { Controller, Get, Put, Body } from '@nestjs/common';
+import { Controller, Get, Put, Post, Patch, Delete, Body, Param } from '@nestjs/common';
 import { TenantService } from './tenant.service';
-import type { UpdateFiscalConfigInput } from './tenant.service';
+import type { UpdateFiscalConfigInput, TaxInput } from './tenant.service';
 import { NcfType } from '@prisma/client';
 import { RequirePermissions } from '../../common/auth.guard';
 import { TenantId } from '../../common/tenant.decorator';
@@ -46,5 +46,36 @@ export class TenantController {
   @Put('fiscal-config')
   updateFiscalConfig(@TenantId() tenantId: string, @Body() body: UpdateFiscalConfigInput) {
     return this.tenantService.updateFiscalConfig(tenantId, body);
+  }
+
+  // ── Tax endpoints ────────────────────────────────────────────────────────
+
+  @Get('taxes')
+  listTaxes(@TenantId() tenantId: string) {
+    return this.tenantService.listTaxes(tenantId);
+  }
+
+  @RequirePermissions('tenant.manage')
+  @Post('taxes')
+  createTax(@TenantId() tenantId: string, @Body() body: TaxInput) {
+    return this.tenantService.createTax(tenantId, body);
+  }
+
+  @RequirePermissions('tenant.manage')
+  @Put('taxes/:id')
+  updateTax(@TenantId() tenantId: string, @Param('id') id: string, @Body() body: TaxInput) {
+    return this.tenantService.updateTax(tenantId, id, body);
+  }
+
+  @RequirePermissions('tenant.manage')
+  @Patch('taxes/:id/toggle')
+  toggleTax(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.tenantService.toggleTax(tenantId, id);
+  }
+
+  @RequirePermissions('tenant.manage')
+  @Delete('taxes/:id')
+  deleteTax(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.tenantService.deleteTax(tenantId, id);
   }
 }

@@ -59,6 +59,7 @@ model Tenant {
   orders            Order[]
   orderCounters     OrderDailyCounter[]
   fiscalConfig      TenantFiscalConfig?
+  taxes             Tax[]
   ecfConfig         TenantEcfConfig?
   ecfSubmissions    EcfSubmission[]
   purchases         Purchase[]
@@ -494,6 +495,25 @@ model TenantFiscalConfig {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// Impuestos configurables por tenant (ITBIS, ISC, Propina, Exento, etc.)
+model Tax {
+  id                    String   @id @default(cuid())
+  tenantId              String
+  tenant                Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  nombre                String
+  tipo                  String   // ITBIS | ISC | PropinalLegal | ExentoE | NoFacturable | CDT | Otro
+  porcentaje            Decimal  @db.Decimal(5, 2)
+  impuestoAcreditable   Boolean  @default(true)
+  cuentaContableVentas  String
+  cuentaContableCompras String
+  descripcion           String?
+  activo                Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([tenantId])
 }
 
 // Vínculo e-CF de cada comercio con su empresa asociada en la cuenta matriz.

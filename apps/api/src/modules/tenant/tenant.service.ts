@@ -45,6 +45,17 @@ const VALID_PAPER_SIZES = ['58mm', '80mm'];
 const VALID_EXPORT_FORMATS = ['txt', 'xlsx'];
 const VALID_DGII_FORMATS = ['606', '607', '608', 'IT1', '623'];
 const VALID_TAX_CODES = ['ITBIS_18', 'ITBIS_16', 'EXENTO', 'TASA_0'];
+const VALID_TAX_TYPES = ['ITBIS', 'ISC', 'PropinalLegal', 'ExentoE', 'NoFacturable', 'CDT', 'Otro'];
+
+export interface TaxInput {
+  nombre: string;
+  tipo: string;
+  porcentaje: number;
+  impuestoAcreditable?: boolean;
+  cuentaContableVentas: string;
+  cuentaContableCompras: string;
+  descripcion?: string;
+}
 
 @Injectable()
 export class TenantService {
@@ -191,5 +202,102 @@ export class TenantService {
         include: { ncfSequences: { orderBy: { type: 'asc' } } },
       });
     });
+  }
+
+  // ── Tax CRUD ─────────────────────────────────────────────────────────────
+
+  private readonly DEFAULT_TAXES = [
+    { nombre: 'ITBIS',     tipo: 'ITBIS',         porcentaje: 18, impuestoAcreditable: true,  cuentaContableVentas: 'ITBIS por pagar',    cuentaContableCompras: 'ITBIS a favor' },
+    { nombre: 'ITBIS 16%', tipo: 'ITBIS',         porcentaje: 16, impuestoAcreditable: true,  cuentaContableVentas: 'ITBIS por pagar',    cuentaContableCompras: 'ITBIS a favor' },
+    { nombre: 'ITBIS 0%',  tipo: 'ITBIS',         porcentaje: 0,  impuestoAcreditable: true,  cuentaContableVentas: 'ITBIS por pagar',    cuentaContableCompras: 'ITBIS a favor' },
+    { nombre: 'Exento',    tipo: 'ExentoE',        porcentaje: 0,  impuestoAcreditable: true,  cuentaContableVentas: 'Impuestos por pagar', cuentaContableCompras: 'Impuestos a favor' },
+    { nombre: 'Propina',   tipo: 'PropinalLegal',  porcentaje: 10, impuestoAcreditable: false, cuentaContableVentas: 'Propinas por pagar', cuentaContableCompras: 'Impuestos por pagar' },
+    { nombre: 'CDT',       tipo: 'CDT',            porcentaje: 2,  impuestoAcreditable: false, cuentaContableVentas: 'Impuestos por pagar', cuentaContableCompras: 'Impuestos por pagar' },
+  ];
+
+  async listTaxes(tenantId: string) {
+    const count = await this.prisma.tax.count({ where: { tenantId } });
+    if (count === 0) {
+      await this.prisma.tax.createMany({
+        data: this.DEFAULT_TAXES.map((t) => ({
+          tenantId,
+          nombre: t.nombre,
+          tipo: t.tipo,
+          porcentaje: D(t.porcentaje),
+          impuestoAcreditable: t.impuestoAcreditable,
+          cuentaContableVentas: t.cuentaContableVentas,
+          cuentaContableCompras: t.cuentaContableCompras,
+        })),
+      });
+    }
+    const taxes = await this.prisma.tax.findMany({
+      where: { tenantId },
+      orderBy: { createdAt: 'asc' },
+    });
+    return taxes.map((t) => ({ ...t, porcentaje: Number(t.porcentaje) }));
+  }
+
+  async createTax(tenantId: string, data: TaxInput) {
+    this.validateTaxInput(data);
+    const tax = await this.prisma.tax.create({
+      data: {
+        tenantId,
+        nombre: data.nombre.trim(),
+        tipo: data.tipo,
+        porcentaje: D(data.porcentaje),
+        impuestoAcreditable: data.impuestoAcreditable ?? true,
+        cuentaContableVentas: data.cuentaContableVentas,
+        cuentaContableCompras: data.cuentaContableCompras,
+        descripcion: data.descripcion?.trim() || null,
+      },
+    });
+    return { ...tax, porcentaje: Number(tax.porcentaje) };
+  }
+
+  async updateTax(tenantId: string, taxId: string, data: TaxInput) {
+    this.validateTaxInput(data);
+    await this.findTax(tenantId, taxId);
+    const tax = await this.prisma.tax.update({
+      where: { id: taxId },
+      data: {
+        nombre: data.nombre.trim(),
+        tipo: data.tipo,
+        porcentaje: D(data.porcentaje),
+        impuestoAcreditable: data.impuestoAcreditable ?? true,
+        cuentaContableVentas: data.cuentaContableVentas,
+        cuentaContableCompras: data.cuentaContableCompras,
+        descripcion: data.descripcion?.trim() || null,
+      },
+    });
+    return { ...tax, porcentaje: Number(tax.porcentaje) };
+  }
+
+  async toggleTax(tenantId: string, taxId: string) {
+    const tax = await this.findTax(tenantId, taxId);
+    const updated = await this.prisma.tax.update({
+      where: { id: taxId },
+      data: { activo: !tax.activo },
+    });
+    return { ...updated, porcentaje: Number(updated.porcentaje) };
+  }
+
+  async deleteTax(tenantId: string, taxId: string) {
+    await this.findTax(tenantId, taxId);
+    await this.prisma.tax.delete({ where: { id: taxId } });
+    return { ok: true };
+  }
+
+  private async findTax(tenantId: string, taxId: string) {
+    const tax = await this.prisma.tax.findFirst({ where: { id: taxId, tenantId } });
+    if (!tax) throw new NotFoundException('Impuesto no encontrado');
+    return tax;
+  }
+
+  private validateTaxInput(data: TaxInput) {
+    if (!data.nombre?.trim()) throw new BadRequestException('El nombre es requerido');
+    if (!VALID_TAX_TYPES.includes(data.tipo)) throw new BadRequestException('Tipo de impuesto inválido');
+    if (data.porcentaje < 0 || data.porcentaje > 100) throw new BadRequestException('Porcentaje inválido');
+    if (!data.cuentaContableVentas) throw new BadRequestException('Cuenta contable ventas requerida');
+    if (!data.cuentaContableCompras) throw new BadRequestException('Cuenta contable compras requerida');
   }
 }
