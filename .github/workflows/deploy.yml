@@ -93,10 +93,10 @@ jobs:
             HEALTHY=false
             for i in $(seq 1 12); do
               sleep 5
-              # Hit the API container directly on port 4000 (bypasses Caddy HTTPS redirect).
+              # Node.js is always available in the alpine container; curl is not.
               HTTP_CODE=$(docker exec minimarket_api_prod \
-                curl -s -o /dev/null -w "%{http_code}" \
-                http://localhost:4000/health 2>/dev/null || echo "000")
+                node -e "const h=require('http');h.get('http://localhost:4000/health',r=>{process.stdout.write(String(r.statusCode));process.exit(0)}).on('error',()=>{process.stdout.write('000');process.exit(0)})" \
+                2>/dev/null || echo "000")
               echo "   attempt $i/12 → HTTP $HTTP_CODE"
               if [ "$HTTP_CODE" = "200" ]; then
                 HEALTHY=true
