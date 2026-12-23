@@ -111,6 +111,8 @@ export default function AccountingPage() {
   const [selectedAccount, setSelectedAccount] = useState<Account | null>(null); // account being edited
   const [showInitialBalances, setShowInitialBalances] = useState(false);
   const [initialBalances, setInitialBalances] = useState<InitialBalance[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showCatalogMenu, setShowCatalogMenu] = useState(false);
   const [accountForm, setAccountForm] = useState({ code: '', name: '', type: 'ASSET', nature: 'DEBIT', isMovement: true, description: '', accountUse: '', parentId: '' });
   const [ibForm, setIbForm] = useState({ accountId: '', amount: '', asOf: new Date().toISOString().slice(0, 10) });
   const [savingAccount, setSavingAccount] = useState(false);
@@ -311,6 +313,11 @@ export default function AccountingPage() {
     } catch (err) { fail(err, 'Error eliminando saldo'); }
   };
 
+  const exportAccountsCoa = async (format: 'xlsx' | 'csv') => {
+    try { await apiDownload(`/accounting/accounts/export?format=${format}`, tenantId, `catalogo_cuentas.${format}`); }
+    catch (err) { fail(err, 'Error exportando catálogo'); }
+  };
+
   // Build tree from flat list
   const buildTree = (flat: Account[]): Account[] => {
     const byId = new Map(flat.map((a) => [a.id, { ...a, _children: [] as Account[] }]));
@@ -443,36 +450,155 @@ export default function AccountingPage() {
 
             {/* ─── CATÁLOGO DE CUENTAS ─── */}
             {group === 'catalogo' && (
-              <div className="space-y-3">
-                {/* Top bar */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-5">
+                {/* Top header */}
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-semibold text-slate-800">Catálogo de cuentas</h2>
-                    <p className="text-sm text-slate-500">Configura y personaliza las cuentas contables del plan de cuentas</p>
+                    <h2 className="text-lg font-bold text-slate-900">Catálogo de cuentas</h2>
+                    <p className="mt-0.5 text-sm text-slate-500">Configura y personaliza las cuentas contables que hacen parte de tu catálogo.</p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
                     <Button variant="ghost" size="sm" onClick={() => { setShowInitialBalances(true); loadInitialBalances(); }}>Saldos iniciales</Button>
-                    {isAdmin && <Button variant="ghost" size="sm" onClick={importStandardCoa} disabled={importingCoa}>{importingCoa ? 'Importando…' : 'Importar catálogo estándar'}</Button>}
-                    {isAdmin && <Button size="sm" onClick={() => { setSelectedAccount(null); setAccountFormMode('create'); setAccountForm({ code: '', name: '', type: 'ASSET', nature: 'DEBIT', isMovement: true, description: '', accountUse: '', parentId: '' }); setShowAccountForm(true); }}>+ Nueva cuenta</Button>}
+                    <Button variant="ghost" size="sm" onClick={() => exportAccountsCoa('xlsx')}>Exportar a Excel</Button>
+                    {/* 3-dot menu */}
+                    <div className="relative">
+                      <button
+                        onClick={() => setShowCatalogMenu((v) => !v)}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-colors"
+                        aria-label="Más opciones"
+                      >
+                        <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4" aria-hidden="true">
+                          <circle cx="12" cy="5" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="12" cy="19" r="1.5" />
+                        </svg>
+                      </button>
+                      {showCatalogMenu && (
+                        <>
+                          <div className="fixed inset-0 z-10" onClick={() => setShowCatalogMenu(false)} />
+                          <div className="absolute right-0 top-9 z-20 w-72 rounded-2xl border border-slate-200 bg-white py-1.5 shadow-xl">
+                            {isAdmin && (
+                              <button
+                                onClick={() => { setShowCatalogMenu(false); importStandardCoa(); }}
+                                className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50 transition-colors"
+                              >
+                                <span className="mt-0.5 shrink-0 text-slate-400">
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                </span>
+                                <div>
+                                  <p className="text-sm font-semibold text-slate-800">Importar catálogo de cuentas</p>
+                                  <p className="text-xs text-slate-500">Sube un archivo para personalizar tus cuentas</p>
+                                </div>
+                              </button>
+                            )}
+                            <div className="mx-4 my-1 border-t border-slate-100" />
+                            <button
+                              onClick={() => { setShowCatalogMenu(false); flash('Cuentas eliminadas: próximamente'); }}
+                              className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50 transition-colors"
+                            >
+                              <span className="mt-0.5 shrink-0 text-slate-400">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
+                              </span>
+                              <div>
+                                <p className="text-sm font-semibold text-slate-800">Cuentas eliminadas</p>
+                                <p className="text-xs text-slate-500">Restaura, transfiere saldos o elimina definitivamente</p>
+                              </div>
+                            </button>
+                            <div className="mx-4 my-1 border-t border-slate-100" />
+                            <button
+                              onClick={() => { setShowCatalogMenu(false); flash('Configuraciones contables: disponible en Configuración → Configuración Contable'); }}
+                              className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50 transition-colors"
+                            >
+                              <span className="mt-0.5 shrink-0 text-slate-400">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93l-1.41 1.41M4.93 4.93l1.41 1.41M12 2v2M12 20v2M4.93 19.07l1.41-1.41M19.07 19.07l-1.41-1.41M2 12h2M20 12h2"/></svg>
+                              </span>
+                              <div>
+                                <p className="text-sm font-semibold text-slate-800">Configuraciones contables</p>
+                                <p className="text-xs text-slate-500">Configura las cuentas que usa cada registro</p>
+                              </div>
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                {/* Split layout: tree left, detail right */}
-                <div className={`flex gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all`}>
+                {/* Search + new account bar */}
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="Busca una cuenta rápidamente"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-9 text-sm shadow-sm placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                    />
+                    {searchQuery && (
+                      <button onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-300 hover:text-slate-600 transition-colors">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                      </button>
+                    )}
+                  </div>
+                  {isAdmin && (
+                    <Button size="sm" onClick={() => { setSelectedAccount(null); setAccountFormMode('create'); setAccountForm({ code: '', name: '', type: 'ASSET', nature: 'DEBIT', isMovement: true, description: '', accountUse: '', parentId: '' }); setShowAccountForm(true); }}>
+                      + Nueva cuenta
+                    </Button>
+                  )}
+                </div>
+
+                {/* Table + detail panel */}
+                <div className="flex gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                   {/* Tree panel */}
-                  <div className={`min-w-0 flex-1 overflow-auto transition-all ${detailAccount ? 'border-r border-slate-100' : ''}`}>
+                  <div className={`min-w-0 flex-1 overflow-auto ${detailAccount ? 'border-r border-slate-100' : ''}`}>
                     {/* Table header */}
-                    <div className="grid grid-cols-[minmax(180px,2fr)_1fr_0.8fr_0.8fr] gap-0 border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-medium uppercase tracking-wide text-slate-400 sticky top-0 z-10">
+                    <div className="grid grid-cols-[minmax(220px,2.5fr)_1fr_1.5fr] border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-slate-400 sticky top-0 z-10">
                       <span>Nombre de la cuenta</span>
-                      <span>Uso de cuenta</span>
-                      <span>Tipo</span>
-                      <span>Naturaleza</span>
+                      <span className="flex items-center gap-1">
+                        Uso de cuenta
+                        <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-slate-300 text-[8px] leading-none cursor-help" title="El uso de cuenta indica cómo se emplea en los registros automáticos">?</span>
+                      </span>
+                      <span>Descripción</span>
                     </div>
                     {accounts.length === 0 ? (
-                      <div className="px-5 py-10 text-center">
-                        <p className="text-sm font-medium text-slate-600">Sin cuentas aún</p>
-                        <p className="mt-1 text-xs text-slate-400">Haz clic en &quot;Importar catálogo estándar&quot; para cargar el plan de cuentas PCGA/NIIF</p>
+                      <div className="flex flex-col items-center justify-center px-5 py-16 text-center">
+                        <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-50">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="h-8 w-8 text-slate-300" aria-hidden="true"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+                        </div>
+                        <p className="text-sm font-semibold text-slate-700">Sin cuentas aún</p>
+                        <p className="mt-1 text-xs text-slate-400 max-w-xs">Agrega cuentas manualmente o importa el plan de cuentas estándar de República Dominicana.</p>
+                        {isAdmin && (
+                          <button onClick={importStandardCoa} disabled={importingCoa} className="mt-4 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60 transition-colors">
+                            {importingCoa ? 'Importando…' : 'Importar catálogo estándar RD'}
+                          </button>
+                        )}
                       </div>
+                    ) : searchQuery ? (
+                      (() => {
+                        const q = searchQuery.toLowerCase();
+                        const results = accounts.filter((a) => a.name.toLowerCase().includes(q) || a.code.toLowerCase().includes(q));
+                        return results.length === 0 ? (
+                          <div className="px-5 py-10 text-center text-sm text-slate-400">Sin resultados para &ldquo;{searchQuery}&rdquo;</div>
+                        ) : (
+                          <div>
+                            {results.map((a) => (
+                              <button
+                                key={a.id}
+                                onClick={() => setDetailAccount((prev) => prev?.id === a.id ? null : a)}
+                                className={`w-full grid grid-cols-[minmax(220px,2.5fr)_1fr_1.5fr] border-b border-slate-50 px-5 py-3 text-left text-sm transition-colors ${detailAccount?.id === a.id ? 'bg-indigo-50' : 'hover:bg-slate-50/70'}`}
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span className="shrink-0 w-5" />
+                                  <span className="truncate font-medium text-slate-700">{a.code} · {a.name}</span>
+                                </div>
+                                <div className="flex items-center truncate text-xs text-slate-400 pr-3">{a.accountUse ?? '—'}</div>
+                                <div className="flex items-center truncate text-xs text-slate-400">{a.description ? a.description.slice(0, 55) + (a.description.length > 55 ? '…' : '') : '—'}</div>
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()
                     ) : (
                       <AccountTree
                         nodes={buildTree(accounts) as (Account & { _children: Account[] })[]}
@@ -485,55 +611,67 @@ export default function AccountingPage() {
                     )}
                   </div>
 
-                  {/* Detail panel (right side — like Alegra) */}
+                  {/* Detail panel */}
                   {detailAccount && (
-                    <div className="w-72 shrink-0 flex flex-col border-l border-slate-100">
+                    <div className="w-80 shrink-0 flex flex-col">
                       {/* Header */}
-                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 px-4 py-3">
+                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 px-5 py-4">
                         <div className="min-w-0">
-                          <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{detailAccount.code}</p>
-                          <p className="mt-0.5 truncate text-sm font-semibold text-slate-800">{detailAccount.name}</p>
+                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{detailAccount.code || '—'}</p>
+                          <p className="mt-1 text-sm font-bold text-slate-900 leading-snug">{detailAccount.name}</p>
                         </div>
-                        <button onClick={() => setDetailAccount(null)} className="shrink-0 mt-0.5 text-slate-300 hover:text-slate-600 text-lg leading-none">×</button>
+                        <button onClick={() => setDetailAccount(null)} className="shrink-0 mt-0.5 flex h-6 w-6 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-100 hover:text-slate-600 transition-colors" aria-label="Cerrar">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
                       </div>
-                      {/* Fields */}
-                      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-                        <DetailField label="Nombre" value={detailAccount.name} />
-                        <DetailField label="Tipo de cuenta" value={detailAccount.isMovement ? 'Cuenta de movimiento' : 'Cuenta mayor'} />
-                        <DetailField label="Naturaleza" value={detailAccount.nature === 'DEBIT' ? 'Débito' : 'Crédito'} />
-                        <DetailField label="Uso de la cuenta" value={detailAccount.accountUse ?? '—'} />
-                        <DetailField label="Descripción" value={detailAccount.description ?? '—'} />
-                        {detailAccount.initialBalance && (
-                          <DetailField label="Saldo inicial" value={money(parseFloat(detailAccount.initialBalance.amount))} />
+                      {/* Info */}
+                      <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
+                        {!detailAccount.parentId && (
+                          <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-500 leading-relaxed">
+                            Esta cuenta funciona de manera automática como cuenta principal de <strong className="text-slate-700">{detailAccount.name}</strong>
+                          </p>
                         )}
+                        <DetailField label="Código" value={detailAccount.code || '—'} />
+                        <DetailField label="Nombre de la cuenta" value={detailAccount.name} />
+                        <DetailField label="Tipo de cuenta" value={detailAccount.isMovement ? 'Cuenta de movimiento' : 'Cuenta control'} />
+                        <DetailField label="Naturaleza" value={detailAccount.nature === 'DEBIT' ? 'Débito' : 'Crédito'} />
+                        <DetailField label="Uso de cuenta" value={detailAccount.accountUse ?? 'Sin uso contable'} />
+                        {detailAccount.description && <DetailField label="Descripción" value={detailAccount.description} />}
+                        {detailAccount.initialBalance && <DetailField label="Saldo inicial" value={money(parseFloat(detailAccount.initialBalance.amount))} />}
                       </div>
-                      {/* Actions */}
-                      <div className="border-t border-slate-100 px-4 py-3 flex gap-2">
+                      {/* Footer actions */}
+                      <div className="border-t border-slate-100 px-5 py-4 space-y-3">
+                        <button
+                          onClick={() => { setGroup('libros'); setDetailAccount(null); }}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600 active:bg-emerald-700 transition-colors"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                          Ver movimientos
+                        </button>
                         {isAdmin && (
-                          <>
+                          <div className="flex gap-2">
                             <button
-                              onClick={() => {
-                                setAccountFormMode('subcuenta');
-                                setSelectedAccount(null);
-                                setAccountForm({ code: '', name: '', type: detailAccount.type, nature: detailAccount.nature, isMovement: true, description: '', accountUse: detailAccount.accountUse ?? '', parentId: detailAccount.id });
-                                setShowAccountForm(true);
-                              }}
-                              className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+                              onClick={() => { setAccountFormMode('subcuenta'); setSelectedAccount(null); setAccountForm({ code: '', name: '', type: detailAccount.type, nature: detailAccount.nature, isMovement: true, description: '', accountUse: detailAccount.accountUse ?? '', parentId: detailAccount.id }); setShowAccountForm(true); }}
+                              className="flex h-9 flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
                             >
-                              + Subcuenta
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                              Subcuenta
                             </button>
                             <button
-                              onClick={() => {
-                                setAccountFormMode('edit');
-                                setSelectedAccount(detailAccount);
-                                setAccountForm({ code: detailAccount.code, name: detailAccount.name, type: detailAccount.type, nature: detailAccount.nature, isMovement: detailAccount.isMovement, description: detailAccount.description ?? '', accountUse: detailAccount.accountUse ?? '', parentId: detailAccount.parentId ?? '' });
-                                setShowAccountForm(true);
-                              }}
-                              className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+                              onClick={() => { setAccountFormMode('edit'); setSelectedAccount(detailAccount); setAccountForm({ code: detailAccount.code, name: detailAccount.name, type: detailAccount.type, nature: detailAccount.nature, isMovement: detailAccount.isMovement, description: detailAccount.description ?? '', accountUse: detailAccount.accountUse ?? '', parentId: detailAccount.parentId ?? '' }); setShowAccountForm(true); }}
+                              className="flex h-9 flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
                             >
-                              ✏ Editar
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                              Editar
                             </button>
-                          </>
+                            <button
+                              onClick={() => flash('Más opciones próximamente')}
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
+                              aria-label="Más opciones"
+                            >
+                              <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5" aria-hidden="true"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1050,10 +1188,22 @@ function EcfSection({
 function DetailField({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="mt-0.5 text-sm text-slate-700">{value}</p>
+      <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">{label}</p>
+      <p className="mt-1 text-sm text-slate-700">{value}</p>
     </div>
   );
+}
+
+function acctBadgeClass(acc: Account): string {
+  if (acc.type === 'ASSET') return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+  if (acc.type === 'LIABILITY') return 'bg-orange-100 text-orange-800 border border-orange-200';
+  if (acc.type === 'EQUITY') return 'bg-indigo-100 text-indigo-800 border border-indigo-200';
+  if (acc.type === 'INCOME') return 'bg-teal-100 text-teal-800 border border-teal-200';
+  if (acc.type === 'EXPENSE') {
+    if (acc.code.startsWith('5')) return 'bg-rose-100 text-rose-800 border border-rose-200';
+    return 'bg-amber-100 text-amber-800 border border-amber-200';
+  }
+  return 'bg-slate-100 text-slate-600 border border-slate-200';
 }
 
 function AccountRow({
@@ -1070,43 +1220,41 @@ function AccountRow({
   const hasChildren = children.length > 0;
   const isOpen = expanded.has(account.code);
   const isSelected = selected === account.id;
-
-  const fontWeight = depth === 0 ? 'font-semibold' : depth === 1 ? 'font-medium' : 'font-normal';
-  const textColor = depth === 0 ? 'text-slate-900' : 'text-slate-700';
+  const isRoot = depth === 0;
 
   return (
     <>
       <button
         onClick={() => onSelect(account)}
-        className={`w-full grid grid-cols-[minmax(180px,2fr)_1fr_0.8fr_0.8fr] gap-0 border-b border-slate-50 py-2 text-left text-sm transition-colors ${isSelected ? 'bg-indigo-50' : 'hover:bg-slate-50/70'}`}
-        style={{ paddingLeft: `${16 + depth * 20}px`, paddingRight: '16px' }}
+        className={`w-full grid grid-cols-[minmax(220px,2.5fr)_1fr_1.5fr] border-b border-slate-50 py-3 text-left text-sm transition-colors ${isSelected ? 'bg-indigo-50' : 'hover:bg-slate-50/60'}`}
+        style={{ paddingLeft: `${isRoot ? 20 : 20 + depth * 20}px`, paddingRight: '20px' }}
       >
-        {/* Name + expand toggle */}
-        <div className="flex min-w-0 items-center gap-1.5">
+        {/* Name + expand toggle + badge */}
+        <div className="flex min-w-0 items-center gap-2">
           {hasChildren ? (
             <span
               onClick={(e) => { e.stopPropagation(); onToggle(account.code); }}
-              className={`shrink-0 inline-flex h-4 w-4 items-center justify-center text-[9px] text-slate-400 hover:text-slate-600 transition-transform ${isOpen ? 'rotate-90' : ''}`}
-            >▶</span>
+              className={`shrink-0 flex h-5 w-5 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-all duration-150 ${isOpen ? 'rotate-90' : ''}`}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
           ) : (
-            <span className="w-4 shrink-0" />
+            <span className="w-5 shrink-0" />
           )}
-          <span className={`truncate ${fontWeight} ${textColor}`}>{account.name}</span>
-          {!account.active && <span className="ml-1 shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-400">inactiva</span>}
+          {isRoot ? (
+            <span className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold leading-tight ${acctBadgeClass(account)}`}>
+              {account.name}
+            </span>
+          ) : (
+            <span className={`truncate ${depth <= 1 ? 'font-medium text-slate-800' : 'text-slate-600'}`}>{account.name}</span>
+          )}
+          {!account.active && <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-400">inactiva</span>}
         </div>
         {/* Uso de cuenta */}
-        <div className="flex items-center truncate text-slate-500 text-xs pr-2">{account.accountUse ?? '—'}</div>
-        {/* Tipo */}
-        <div className="flex items-center">
-          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${account.isMovement ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-500'}`}>
-            {account.isMovement ? 'Movimiento' : 'Mayor'}
-          </span>
-        </div>
-        {/* Naturaleza */}
-        <div className="flex items-center">
-          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${account.nature === 'DEBIT' ? 'bg-sky-50 text-sky-600' : 'bg-amber-50 text-amber-600'}`}>
-            {account.nature === 'DEBIT' ? 'Débito' : 'Crédito'}
-          </span>
+        <div className="flex items-center truncate text-xs text-slate-400 pr-3">{account.accountUse ?? '—'}</div>
+        {/* Descripción */}
+        <div className="flex items-center truncate text-xs text-slate-400">
+          {account.description ? (account.description.length > 55 ? account.description.slice(0, 55) + '…' : account.description) : '—'}
         </div>
       </button>
       {isOpen && children.map((child) => (
