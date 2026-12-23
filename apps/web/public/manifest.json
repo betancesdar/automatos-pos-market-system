@@ -1,0 +1,38 @@
+{
+  "name": "Automatos — Punto de Venta",
+  "short_name": "Automatos",
+  "description": "Sistema de punto de venta y gestión comercial para minimarkets",
+  "start_url": "/pos",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#16a34a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["business", "productivity"],
+  "lang": "es-DO",
+  "shortcuts": [
+    {
+      "name": "Punto de Venta",
+      "url": "/pos",
+      "description": "Abrir el POS"
+    },
+    {
+      "name": "Inventario",
+      "url": "/admin/inventory",
+      "description": "Gestionar inventario"
+    }
+  ]
+}

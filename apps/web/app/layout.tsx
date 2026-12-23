@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import { AuthProvider } from "../lib/auth-context";
@@ -14,7 +14,27 @@ const geistMono = localFont({
 
 export const metadata: Metadata = {
   title: "Automatos — Punto de Venta y Gestión Comercial",
-  description: "Automatos (por Ebtech Group Corp) centraliza punto de venta, inventario, crédito y facturación fiscal electrónica para comercios — nacido en República Dominicana, listo para expandirse a toda Latinoamérica.",
+  description: "Automatos (por Ebtech Group Corp) centraliza punto de venta, inventario, crédito y facturación fiscal electrónica para comercios — nacido en República Dominicana, listo para expanderse a toda Latinoamérica.",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Automatos",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+  other: {
+    "mobile-web-app-capable": "yes",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#16a34a",
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
 };
 
 export default function RootLayout({
