@@ -695,7 +695,7 @@ export function TenantDetailDrawer({
                       {migResult.products.categorized > 0 && (
                         <div>
                           <p className="text-xs uppercase text-slate-500">Categorizados IA</p>
-                          <p className="text-2xl font-bold text-violet-400">{migResult.products.categorized.toLocaleString()}</p>
+                          <p className="text-2xl font-bold text-indigo-200">{migResult.products.categorized.toLocaleString()}</p>
                         </div>
                       )}
                     </div>
