@@ -58,6 +58,7 @@ model Tenant {
   cashMovements     CashMovement[]
   orders            Order[]
   orderCounters     OrderDailyCounter[]
+  fiscalConfig      TenantFiscalConfig?
   ecfConfig         TenantEcfConfig?
   ecfSubmissions    EcfSubmission[]
   purchases         Purchase[]
@@ -456,6 +457,43 @@ model PlatformEcfConfig {
   prodClientId          String?
   prodClientSecretEnc   String?
   updatedAt             DateTime @updatedAt
+}
+
+// Configuración fiscal por tenant: retenciones, tipos ITBIS, reportes DGII y NCF.
+model TenantFiscalConfig {
+  tenantId String @id
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  // Tipos de ITBIS habilitados (ej. ["ITBIS_18","EXENTO"])
+  enabledTaxCodes      String[] @default(["ITBIS_18", "EXENTO"])
+  // Porcentaje que se asigna a nuevos productos (como entero, ej. 18 = 18%)
+  defaultTaxPercentage Decimal  @default(18) @db.Decimal(5, 2)
+
+  // Retención ISR en compras
+  applyIsrRetention Boolean @default(false)
+  isrRetentionPct   Decimal @default(10) @db.Decimal(5, 2)
+
+  // Retención ITBIS en compras (agente retenedor)
+  applyItbisRetention Boolean @default(false)
+  itbisRetentionPct   Decimal @default(30) @db.Decimal(5, 2)
+
+  // Formatos DGII visibles en Contabilidad
+  enabledDgiiFormats  String[] @default(["606", "607", "608", "IT1", "623"])
+  defaultExportFormat String   @default("txt")
+  // Días de anticipación para alertar cierre mensual (null = sin alerta)
+  fiscalCloseAlertDays Int?
+
+  // NCF — alerta cuando quedan menos de N secuencias disponibles
+  ncfWarningThreshold  Int     @default(50)
+  // Bloquear venta si no hay NCF del tipo requerido
+  strictNcfValidation  Boolean @default(true)
+  // Mes de inicio del año fiscal (1 = enero)
+  fiscalYearStartMonth Int     @default(1)
+  // Auto-generar comprobante de anulación (608) en devoluciones
+  autoVoidOnReturn     Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 // Vínculo e-CF de cada comercio con su empresa asociada en la cuenta matriz.

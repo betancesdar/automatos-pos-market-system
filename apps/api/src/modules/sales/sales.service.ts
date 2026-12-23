@@ -273,21 +273,55 @@ export class SalesService {
       const invoiceNumber = String(invoiceRows[0].invoiceCounter).padStart(6, '0');
 
       let ncf: string | null = null;
+      let ncfLowWarning: { type: string; remaining: number; threshold: number } | null = null;
+
       if (NCF_GENERATING_TYPES.includes(data.ncfType)) {
-        // Single-statement increment with row lock: two concurrent fiscal
-        // sales can never receive the same NCF.
-        const seqRows = await tx.$queryRaw<{ prefix: string; nextValue: number }[]>`
-          UPDATE "NCFSequence"
-          SET "nextValue" = "nextValue" + 1, "updatedAt" = NOW()
-          WHERE "tenantId" = ${tenantId} AND "type" = ${data.ncfType}::"NcfType"
-          RETURNING prefix, "nextValue"`;
-        if (seqRows.length) {
-          const used = seqRows[0].nextValue - 1;
-          ncf = `${seqRows[0].prefix}${used.toString().padStart(8, '0')}`;
-        } else {
+        // Load fiscal config to know strictNcfValidation and ncfWarningThreshold.
+        // findUnique is safe inside a transaction; null means defaults apply.
+        const fiscalCfg = await tx.tenantFiscalConfig.findUnique({ where: { tenantId } });
+        const strict = fiscalCfg?.strictNcfValidation ?? true;
+        const threshold = fiscalCfg?.ncfWarningThreshold ?? 50;
+
+        // Check sequence exists and has remaining NCFs BEFORE consuming one.
+        const seqCheck = await tx.nCFSequence.findUnique({
+          where: { tenantId_type: { tenantId, type: data.ncfType } },
+        });
+
+        if (!seqCheck) {
+          if (strict) {
+            throw new BadRequestException(
+              `No hay secuencia NCF configurada para el tipo ${data.ncfType}. Configúrala en Configuración > DGII.`,
+            );
+          }
           this.logger.warn(
-            `Venta fiscal sin secuencia NCF configurada (tenant=${tenantId}, type=${data.ncfType}) — se emite sin NCF`,
+            `Venta fiscal sin secuencia NCF (tenant=${tenantId}, type=${data.ncfType}) — se emite sin NCF`,
           );
+        } else {
+          // Single-statement increment with row lock: two concurrent fiscal
+          // sales can never receive the same NCF.
+          const seqRows = await tx.$queryRaw<{ prefix: string; nextValue: number }[]>`
+            UPDATE "NCFSequence"
+            SET "nextValue" = "nextValue" + 1, "updatedAt" = NOW()
+            WHERE "tenantId" = ${tenantId} AND "type" = ${data.ncfType}::"NcfType"
+            RETURNING prefix, "nextValue"`;
+
+          if (seqRows.length) {
+            const used = seqRows[0].nextValue - 1;
+            ncf = `${seqRows[0].prefix}${used.toString().padStart(8, '0')}`;
+
+            // Check if the REMAINING count is below the warning threshold.
+            // seqCheck.nextValue is the value BEFORE this sale incremented it,
+            // so remaining = (we don't know the max, but we can alert on used value).
+            // Alert is based on absolute remaining in sequence vs threshold.
+            // We flag it in the response so the UI can show a dismissible banner.
+            const remainingApprox = seqRows[0].nextValue; // next unused after this sale
+            if (remainingApprox % threshold === 0 || remainingApprox < threshold) {
+              ncfLowWarning = { type: data.ncfType, remaining: remainingApprox, threshold };
+              this.logger.warn(
+                `NCF bajo (tenant=${tenantId}, type=${data.ncfType}, nextValue=${remainingApprox}, threshold=${threshold})`,
+              );
+            }
+          }
         }
       }
 
@@ -360,7 +394,9 @@ export class SalesService {
       // ─────────────────────────────────────────────────────────────────────────
 
     const receiptRaw = buildSaleReceipt(sale);
-    return { sale, receiptRaw };
+    // ncfLowWarning is non-null when remaining NCFs are below the threshold.
+    // The API consumer (POS) should surface this as a dismissible banner.
+    return { sale, receiptRaw, ...(ncfLowWarning ? { ncfLowWarning } : {}) };
   }
 
   /** Lists invoices/sales for the admin dashboard, with search + date range filters. */

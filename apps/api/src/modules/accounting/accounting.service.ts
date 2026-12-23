@@ -134,6 +134,27 @@ export class AccountingService {
 
   async createPurchase(tenantId: string, createdById: string, data: PurchaseInput) {
     this.validatePurchase(data);
+
+    // Auto-compute retenciones from fiscal config when the caller didn't supply them.
+    // Explicit values (even 0) in the DTO override the config — the user has
+    // the final say; config just fills in the blank for typical cases.
+    let itbisRetenido = data.itbisRetenido ?? null;
+    let isrRetenido   = data.isrRetenido   ?? null;
+
+    if (itbisRetenido === null || isrRetenido === null) {
+      const fiscalCfg = await this.prisma.tenantFiscalConfig.findUnique({ where: { tenantId } });
+      if (itbisRetenido === null) {
+        itbisRetenido = (fiscalCfg?.applyItbisRetention && data.itbis)
+          ? parseFloat((data.itbis * Number(fiscalCfg.itbisRetentionPct) / 100).toFixed(2))
+          : 0;
+      }
+      if (isrRetenido === null) {
+        isrRetenido = (fiscalCfg?.applyIsrRetention)
+          ? parseFloat((data.subtotal * Number(fiscalCfg.isrRetentionPct) / 100).toFixed(2))
+          : 0;
+      }
+    }
+
     return this.prisma.purchase.create({
       data: {
         tenantId,
@@ -146,8 +167,8 @@ export class AccountingService {
         date: new Date(data.date),
         subtotal: data.subtotal,
         itbis: data.itbis ?? 0,
-        itbisRetenido: data.itbisRetenido ?? 0,
-        isrRetenido: data.isrRetenido ?? 0,
+        itbisRetenido,
+        isrRetenido,
         total: data.total,
         paymentMethod: data.paymentMethod ?? PaymentMethod.CASH,
         notes: data.notes?.trim() || null,

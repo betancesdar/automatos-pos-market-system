@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
 import { AuthUser, authLogin, authLogout, authMe, LicenseBlockedError } from './api';
 import { LicenseBlockedScreen } from '../components/LicenseBlockedScreen';
+import { AppLoadingScreen } from '../components/AppLoadingScreen';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -69,6 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [user],
   );
+
+  if (loading) return <AppLoadingScreen />;
 
   if (licenseBlocked) {
     return <LicenseBlockedScreen message={licenseMessage} onLogout={logout} />;

@@ -1,5 +1,6 @@
 import { Controller, Get, Put, Body } from '@nestjs/common';
 import { TenantService } from './tenant.service';
+import type { UpdateFiscalConfigInput } from './tenant.service';
 import { NcfType } from '@prisma/client';
 import { RequirePermissions } from '../../common/auth.guard';
 import { TenantId } from '../../common/tenant.decorator';
@@ -31,5 +32,19 @@ export class TenantController {
   @Put()
   updateTenant(@TenantId() tenantId: string, @Body() body: UpdateTenantDto) {
     return this.tenantService.updateTenant(tenantId, body);
+  }
+
+  // GET /tenant/fiscal-config — readable by any authenticated user (POS needs
+  // defaultTaxPercentage and strictNcfValidation at checkout time).
+  @Get('fiscal-config')
+  getFiscalConfig(@TenantId() tenantId: string) {
+    return this.tenantService.getFiscalConfig(tenantId);
+  }
+
+  // PUT /tenant/fiscal-config — only admins with tenant.manage
+  @RequirePermissions('tenant.manage')
+  @Put('fiscal-config')
+  updateFiscalConfig(@TenantId() tenantId: string, @Body() body: UpdateFiscalConfigInput) {
+    return this.tenantService.updateFiscalConfig(tenantId, body);
   }
 }

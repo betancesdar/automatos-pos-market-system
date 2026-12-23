@@ -152,22 +152,33 @@ export async function authLogin(identifier: string, password: string): Promise<A
 }
 
 export async function authMe(): Promise<AuthUser | null> {
-  // Check for impersonation token
-  const impersonationToken = typeof window !== 'undefined' 
-    ? localStorage.getItem('impersonation_token') 
+  const impersonationToken = typeof window !== 'undefined'
+    ? localStorage.getItem('impersonation_token')
     : null;
-  
+
   const headers: Record<string, string> = {};
-  if (impersonationToken) {
-    headers['Authorization'] = `Bearer ${impersonationToken}`;
+  if (impersonationToken) headers['Authorization'] = `Bearer ${impersonationToken}`;
+
+  // Abort after 8 s so a cold/slow server never leaves the user on a blank screen
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+
+  try {
+    const res = await fetch('/api/auth/me', {
+      credentials: 'include',
+      signal: controller.signal,
+      headers: Object.keys(headers).length > 0 ? headers : undefined,
+    });
+    if (res.status === 401) return null;
+    return handleResponse<AuthUser>(res);
+  } catch (err) {
+    // AbortError or network failure — treat as unauthenticated so the app
+    // falls through to the login redirect rather than hanging forever.
+    if (err instanceof Error && err.name === 'AbortError') return null;
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  
-  const res = await fetch('/api/auth/me', { 
-    credentials: 'include',
-    headers: Object.keys(headers).length > 0 ? headers : undefined,
-  });
-  if (res.status === 401) return null;
-  return handleResponse<AuthUser>(res);
 }
 
 export async function authLogout(): Promise<void> {

@@ -73,7 +73,7 @@ export default function SettingsPage() {
     },
     {
       key: 'taxes',
-      title: 'Impuestos',
+      title: 'DGII',
       description: 'ITBIS, retenciones, reportes DGII y configuración fiscal avanzada.',
       icon: (
         <CardIcon>
