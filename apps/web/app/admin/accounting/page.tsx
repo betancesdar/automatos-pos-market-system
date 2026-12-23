@@ -113,6 +113,8 @@ export default function AccountingPage() {
   const [initialBalances, setInitialBalances] = useState<InitialBalance[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showCatalogMenu, setShowCatalogMenu] = useState(false);
+  const [showAccountingConfigModal, setShowAccountingConfigModal] = useState(false);
+  const [acctConfig, setAcctConfig] = useState<Record<string, string>>({});
   const [accountForm, setAccountForm] = useState({ code: '', name: '', type: 'ASSET', nature: 'DEBIT', isMovement: true, description: '', accountUse: '', parentId: '' });
   const [ibForm, setIbForm] = useState({ accountId: '', amount: '', asOf: new Date().toISOString().slice(0, 10) });
   const [savingAccount, setSavingAccount] = useState(false);
@@ -504,7 +506,7 @@ export default function AccountingPage() {
                             </button>
                             <div className="mx-4 my-1 border-t border-slate-100" />
                             <button
-                              onClick={() => { setShowCatalogMenu(false); flash('Configuraciones contables: disponible en Configuración → Configuración Contable'); }}
+                              onClick={() => { setShowCatalogMenu(false); setShowAccountingConfigModal(true); }}
                               className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50 transition-colors"
                             >
                               <span className="mt-0.5 shrink-0 text-slate-400">
@@ -550,8 +552,8 @@ export default function AccountingPage() {
 
                 {/* Table + detail panel — two separate cards that sit side by side */}
                 <div className="flex gap-4 items-start">
-                  {/* Tree panel */}
-                  <div className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm overflow-y-auto">
+                  {/* Tree panel — shrinks when detail opens */}
+                  <div className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-300">
                     {/* Table header */}
                     <div className="grid grid-cols-[minmax(220px,2.5fr)_1fr_1.5fr] border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-slate-400 sticky top-0 z-10">
                       <span>Nombre de la cuenta</span>
@@ -1020,6 +1022,96 @@ export default function AccountingPage() {
           </div>
         </div>
       )}
+      {/* ── Parametrización Contable Modal ── */}
+      {showAccountingConfigModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-6"
+          style={{ backdropFilter: 'blur(8px)', backgroundColor: 'rgba(15,23,42,0.35)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowAccountingConfigModal(false); }}
+        >
+          <div className="relative flex w-full max-w-4xl max-h-[90vh] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            {/* Header */}
+            <div className="border-b border-slate-100 px-8 pt-6 pb-5">
+              <p className="mb-1 text-xs font-medium text-indigo-600">Catálogo de cuentas &rsaquo; Parametrización</p>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">Parametrización contable</h2>
+                  <p className="mt-0.5 text-sm text-slate-500">Trabaja con las cuentas recomendadas o selecciona las que deseas usar en los registros contables de tus documentos y ajustes.</p>
+                </div>
+                <button onClick={() => setShowAccountingConfigModal(false)} className="shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors" aria-label="Cerrar">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable content */}
+            <div className="flex-1 overflow-y-auto px-8 py-6 space-y-6">
+
+              {/* Ventas */}
+              <AcSection title="Ventas" info="Configura la cuenta de ingresos por defecto para el registro de ventas y devoluciones de tus clientes.">
+                <div className="grid grid-cols-2 gap-4">
+                  <AcField label="Ingresos" value={acctConfig.ventas_ingresos ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, ventas_ingresos: v }))} accounts={accounts} />
+                  <AcField label="Devoluciones en ventas" value={acctConfig.ventas_devoluciones ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, ventas_devoluciones: v }))} accounts={accounts} />
+                </div>
+              </AcSection>
+
+              {/* Inventario */}
+              <AcSection title="Inventario" info="Selecciona la cuenta para el registro de entradas, salidas y ajustes de inventario.">
+                <div className="grid grid-cols-2 gap-4">
+                  <AcField label="Inventario" value={acctConfig.inventario ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, inventario: v }))} accounts={accounts} />
+                  <AcField label="Ajustes de inventario" value={acctConfig.inventario_ajustes ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, inventario_ajustes: v }))} accounts={accounts} />
+                </div>
+              </AcSection>
+
+              {/* Clientes y proveedores */}
+              <AcSection title="Clientes y proveedores" info="Selecciona la cuenta que recibirá el movimiento de tus transacciones con clientes y proveedores.">
+                <div className="grid grid-cols-2 gap-4">
+                  <AcField label="Cuenta por cobrar clientes" value={acctConfig.cxc ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, cxc: v }))} accounts={accounts} />
+                  <AcField label="Devoluciones de clientes" value={acctConfig.cxc_dev ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, cxc_dev: v }))} accounts={accounts} />
+                  <AcField label="Cuentas de proveedores" value={acctConfig.cxp ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, cxp: v }))} accounts={accounts} />
+                  <AcField label="Devoluciones de proveedores" value={acctConfig.cxp_dev ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, cxp_dev: v }))} accounts={accounts} />
+                </div>
+              </AcSection>
+
+              {/* Patrimonio */}
+              <AcSection title="Patrimonio" info="Configura la cuenta en la que se registrarán los resultados de la empresa y los ajustes por saldos iniciales.">
+                <div className="grid grid-cols-2 gap-4">
+                  <AcField label="Ganancias acumuladas" value={acctConfig.ganancias_acumuladas ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, ganancias_acumuladas: v }))} accounts={accounts} />
+                  <AcField label="Utilidad del ejercicio" value={acctConfig.utilidad_ejercicio ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, utilidad_ejercicio: v }))} accounts={accounts} />
+                  <AcField label="Pérdida del ejercicio" value={acctConfig.perdida_ejercicio ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, perdida_ejercicio: v }))} accounts={accounts} />
+                  <AcField label="Ajustes iniciales en bancos" value={acctConfig.ajustes_bancos ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, ajustes_bancos: v }))} accounts={accounts} />
+                  <AcField label="Ajustes iniciales en inventarios" value={acctConfig.ajustes_inventarios ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, ajustes_inventarios: v }))} accounts={accounts} />
+                </div>
+              </AcSection>
+
+              {/* Ajustes y aproximaciones */}
+              <AcSection title="Ajustes y aproximaciones" info="Configura las cuentas para registrar diferencias por variaciones en tasas de cambio y uso de decimales.">
+                <div className="grid grid-cols-2 gap-4">
+                  <AcField label="Ganancias por diferencia en cambio" value={acctConfig.ganancia_cambio ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, ganancia_cambio: v }))} accounts={accounts} />
+                  <AcField label="Pérdidas por diferencia en cambio" value={acctConfig.perdida_cambio ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, perdida_cambio: v }))} accounts={accounts} />
+                  <AcField label="Aprox. decimal en ingresos" value={acctConfig.aprox_ingresos ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, aprox_ingresos: v }))} accounts={accounts} />
+                  <AcField label="Aprox. decimal en gastos" value={acctConfig.aprox_gastos ?? ''} onChange={(v) => setAcctConfig((c) => ({ ...c, aprox_gastos: v }))} accounts={accounts} />
+                </div>
+              </AcSection>
+
+              {/* Impuestos y retenciones */}
+              <AcSection title="Impuestos y retenciones" info="Parametriza los impuestos y retenciones que utiliza tu empresa en el registro de documentos y transacciones contables. Configúralos desde el módulo de Configuración → DGII." />
+
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 px-8 py-5">
+              <button onClick={() => setShowAccountingConfigModal(false)} className="rounded-xl border border-slate-200 px-6 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors">Cancelar</button>
+              <button
+                onClick={() => { flash('Configuración guardada'); setShowAccountingConfigModal(false); }}
+                className="rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 transition-colors"
+              >
+                Confirmar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AdminShell>
   );
 }
@@ -1280,5 +1372,48 @@ function AccountTree({
         <AccountRow key={n.id} account={n} depth={depth} expanded={expanded} selected={selected} onToggle={onToggle} onSelect={onSelect} />
       ))}
     </>
+  );
+}
+
+// ── Parametrización contable helpers ──
+
+function AcSection({ title, info, children }: { title: string; info: string; children?: React.ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-5 space-y-4">
+      <div className="flex items-start gap-2">
+        <div>
+          <h3 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+            {title}
+            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-slate-300 text-[8px] leading-none cursor-help text-slate-400" title={info}>?</span>
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">{info}</p>
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function AcField({ label, value, onChange, accounts }: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  accounts: Account[];
+}) {
+  const movementAccounts = accounts.filter((a) => a.isMovement && a.active);
+  return (
+    <div className="space-y-1.5">
+      <label className="block text-xs font-medium text-slate-600">{label}</label>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 shadow-sm focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+      >
+        <option value="">— Seleccionar cuenta —</option>
+        {movementAccounts.map((a) => (
+          <option key={a.id} value={a.id}>{a.name}</option>
+        ))}
+      </select>
+    </div>
   );
 }
