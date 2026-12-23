@@ -8,8 +8,10 @@ import { ReceiptSettingsPanel } from '../../../components/admin/ReceiptSettingsP
 import { TeamPanel } from '../../../components/admin/TeamPanel';
 import { TaxesPanel } from '../../../components/admin/TaxesPanel';
 import { TemplatesPanel } from '../../../components/admin/TemplatesPanel';
+import { AccountingConfigPanel } from '../../../components/admin/AccountingConfigPanel';
+import { NotificationsPanel } from '../../../components/admin/NotificationsPanel';
 
-type SettingsTab = 'general' | 'receipt' | 'templates' | 'team' | 'taxes';
+type SettingsTab = 'general' | 'receipt' | 'templates' | 'team' | 'taxes' | 'accounting' | 'notifications';
 
 interface SettingsCard {
   key: SettingsTab;
@@ -96,6 +98,30 @@ export default function SettingsPage() {
         </CardIcon>
       ),
     },
+    {
+      key: 'accounting',
+      title: 'Configuración Contable',
+      description: 'Registros, periodos, tipos de entrada y numeraciones contables.',
+      icon: (
+        <CardIcon>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
+            <path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z" /><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z" />
+          </svg>
+        </CardIcon>
+      ),
+    },
+    {
+      key: 'notifications',
+      title: 'Notificaciones y Comunicaciones',
+      description: 'Centro de alertas, notificaciones y canales de comunicación.',
+      icon: (
+        <CardIcon>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
+            <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
+          </svg>
+        </CardIcon>
+      ),
+    },
   ];
 
   const activeCard = CARDS.find((c) => c.key === tab);
@@ -150,6 +176,8 @@ export default function SettingsPage() {
           {tab === 'templates' && <TemplatesPanel tenantId={tenantId} />}
           {tab === 'taxes' && <TaxesPanel tenantId={tenantId} />}
           {tab === 'team' && <TeamPanel tenantId={tenantId} showRoles={can('roles.manage')} />}
+          {tab === 'accounting' && <AccountingConfigPanel tenantId={tenantId} />}
+          {tab === 'notifications' && <NotificationsPanel tenantId={tenantId} />}
         </div>
       )}
     </AdminShell>
