@@ -67,12 +67,24 @@ export async function apiFetch<T>(
     headers['Authorization'] = `Bearer ${impersonationToken}`;
   }
   
-  const res = await fetch(`/api/proxy${path}${separator}tenantId=${encodeURIComponent(tenantId)}`, {
-    ...options,
-    credentials: 'include',
-    headers,
-  });
-  return handleResponse<T>(res);
+  // Fail fast when offline — avoids hanging fetch for 30-90s waiting for TCP timeout
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new TypeError('offline');
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const res = await fetch(`/api/proxy${path}${separator}tenantId=${encodeURIComponent(tenantId)}`, {
+      ...options,
+      credentials: 'include',
+      headers,
+      signal: controller.signal,
+    });
+    return handleResponse<T>(res);
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 /** Descarga autenticada (CSV/XLSX/PDF): trae el blob y dispara la descarga en el navegador. */

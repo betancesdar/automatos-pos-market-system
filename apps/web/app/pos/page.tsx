@@ -318,7 +318,12 @@ export default function POSPage() {
       const session = await apiFetch<CashSession | null>('/cash-sessions/current', tenantId);
       setCashSession(session);
     } catch (err) {
-      if (err instanceof LicenseBlockedError) setLicenseBlocked(err.message);
+      if (err instanceof LicenseBlockedError) {
+        setLicenseBlocked(err.message);
+      } else {
+        // Network offline or timeout — leave session null so POS shows "open session" prompt
+        setCashSession(null);
+      }
     } finally {
       setCheckingSession(false);
     }
