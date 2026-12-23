@@ -15,6 +15,8 @@ const withPWA = withPWAInit({
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  // next-pwa injects a webpack config; this silences the Turbopack mismatch error in Next 16
+  turbopack: {},
 };
 
 export default withPWA(nextConfig);
