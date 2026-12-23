@@ -548,10 +548,10 @@ export default function AccountingPage() {
                   )}
                 </div>
 
-                {/* Table + detail panel */}
-                <div className="flex gap-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                {/* Table + detail panel — two separate cards that sit side by side */}
+                <div className="flex gap-4 items-start">
                   {/* Tree panel */}
-                  <div className={`min-w-0 flex-1 overflow-auto ${detailAccount ? 'border-r border-slate-100' : ''}`}>
+                  <div className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm overflow-y-auto">
                     {/* Table header */}
                     <div className="grid grid-cols-[minmax(220px,2.5fr)_1fr_1.5fr] border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-slate-400 sticky top-0 z-10">
                       <span>Nombre de la cuenta</span>
@@ -611,9 +611,9 @@ export default function AccountingPage() {
                     )}
                   </div>
 
-                  {/* Detail panel */}
+                  {/* Detail panel — separate card, self-start so it doesn't stretch */}
                   {detailAccount && (
-                    <div className="w-80 shrink-0 flex flex-col">
+                    <div className="w-80 shrink-0 flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm self-start sticky top-4 max-h-[calc(100vh-200px)]">
                       {/* Header */}
                       <div className="flex items-start justify-between gap-2 border-b border-slate-100 px-5 py-4">
                         <div className="min-w-0">
