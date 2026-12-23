@@ -98,7 +98,7 @@ jobs:
             # ── run pending migrations ───────────────────────────────────────
             echo "→ Running Prisma migrations…"
             docker compose -f docker-compose.prod.yml exec -T minimarket_api_prod \
-              npx prisma migrate deploy \
+              /app/node_modules/.bin/prisma migrate deploy \
               --schema /app/packages/database/prisma/schema.prisma
 
             # ── health check: 12 × 5 s = up to 60 s ────────────────────────
