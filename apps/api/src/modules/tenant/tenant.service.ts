@@ -431,6 +431,39 @@ export class TenantService {
     return r;
   }
 
+  // ── DGII Account Mappings ─────────────────────────────────────────────────
+
+  async getDgiiMappings(tenantId: string, report: '606' | '607') {
+    const types = report === '607'
+      ? (['INCOME'] as const)
+      : (['EXPENSE', 'ASSET'] as const);
+
+    const accounts = await this.prisma.account.findMany({
+      where: { tenantId, isMovement: true, type: { in: [...types] }, active: true },
+      include: { dgiiMappings: { where: { tenantId } } },
+      orderBy: [{ type: 'asc' }, { code: 'asc' }],
+    });
+
+    return accounts.map((a) => ({
+      id: a.id,
+      code: a.code,
+      name: a.name,
+      type: a.type,
+      mapping: a.dgiiMappings[0] ?? null,
+    }));
+  }
+
+  async upsertDgiiMapping(tenantId: string, accountId: string, data: { report606Cat?: string | null; report606Type?: string | null; report607Cat?: string | null }) {
+    const account = await this.prisma.account.findFirst({ where: { id: accountId, tenantId } });
+    if (!account) throw new NotFoundException('Cuenta no encontrada');
+
+    return this.prisma.dgiiAccountMapping.upsert({
+      where: { tenantId_accountId: { tenantId, accountId } },
+      create: { tenantId, accountId, ...data },
+      update: { ...data },
+    });
+  }
+
   private validateRetentionInput(data: RetentionInput) {
     if (!data.nombre?.trim()) throw new BadRequestException('El nombre es requerido');
     if (!VALID_RETENTION_TYPES.includes(data.tipo)) throw new BadRequestException('Tipo de retención inválido');

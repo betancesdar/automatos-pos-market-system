@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../lib/api';
 
 type TaxTab = 'taxes' | 'retentions' | 'reports' | 'advanced';
@@ -740,34 +740,187 @@ function RetentionsTab({ tenantId }: { tenantId: string }) {
   );
 }
 
-/* ── Tab: Reportes Fiscales ──────────────────────────────────────── */
-const DGII_FORMATS = [
-  { code: '606', label: '606 — Compras y gastos' },
-  { code: '607', label: '607 — Ventas a crédito' },
-  { code: '608', label: '608 — Comprobantes anulados' },
-  { code: 'IT1', label: 'IT-1 — Declaración mensual ITBIS' },
-  { code: '623', label: '623 — Retenciones (IR-17)' },
+/* ── Fiscal mapping constants ────────────────────────────────────── */
+const CAT_606 = [
+  'Gastos de personal',
+  'Gastos por trabajo, suministros y servicios',
+  'Arrendamientos',
+  'Gastos de activos fijos',
+  'Gastos de representación',
+  'Otras deducciones admitidas',
+  'Gastos financieros',
+  'Gastos extraordinarios',
+  'Compras y gastos que hacen parte del costo de venta',
+  'Adquisiciones de activos',
+  'Gastos de seguro',
 ];
 
-function ReportsTab({ cfg, patch, saving }: { cfg: FiscalConfig; patch: (d: Partial<FiscalConfig>) => void; saving: boolean }) {
-  const toggleFormat = (code: string) => {
-    const next = cfg.enabledDgiiFormats.includes(code)
-      ? cfg.enabledDgiiFormats.filter((f) => f !== code)
-      : [...cfg.enabledDgiiFormats, code];
-    patch({ enabledDgiiFormats: next });
-  };
+const CAT_607 = [
+  'Ingresos por operaciones (No financieras)',
+  'Ingresos financieros',
+  'Ingresos extraordinarios',
+  'Ingresos por arrendamientos',
+  'Ingresos por ventas de activos depreciables',
+  'Otros ingresos',
+];
+
+interface AccountMapping {
+  id: string;
+  code: string;
+  name: string;
+  type: string;
+  mapping: { report606Cat: string | null; report606Type: string | null; report607Cat: string | null } | null;
+}
+
+/* ── Fiscal mapping table ────────────────────────────────────────── */
+function FiscalMappingTable({ tenantId, report }: { tenantId: string; report: '606' | '607' }) {
+  const [accounts, setAccounts] = useState<AccountMapping[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(20);
+  const saving = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  useEffect(() => {
+    setLoading(true);
+    setSearch('');
+    setPage(1);
+    apiFetch<AccountMapping[]>(`/tenant/dgii-mappings?report=${report}`, tenantId)
+      .then(setAccounts)
+      .catch(() => {/* silent */})
+      .finally(() => setLoading(false));
+  }, [tenantId, report]);
+
+  const updateMapping = useCallback((accountId: string, field: string, value: string | null) => {
+    setAccounts((prev) => prev.map((a) =>
+      a.id === accountId
+        ? { ...a, mapping: { ...(a.mapping ?? { report606Cat: null, report606Type: null, report607Cat: null }), [field]: value || null } }
+        : a
+    ));
+    if (saving.current[accountId]) clearTimeout(saving.current[accountId]);
+    saving.current[accountId] = setTimeout(() => {
+      const acc = accounts.find((a) => a.id === accountId);
+      const m = acc?.mapping ?? {};
+      apiFetch(`/tenant/dgii-mappings/${accountId}`, tenantId, {
+        method: 'PUT',
+        body: JSON.stringify({ ...m, [field]: value || null }),
+      }).catch(() => {/* silent */});
+    }, 400);
+  }, [accounts, tenantId]);
+
+  const filtered = accounts.filter((a) =>
+    a.name.toLowerCase().includes(search.toLowerCase()) ||
+    a.code.toLowerCase().includes(search.toLowerCase())
+  );
+  const paged = filtered.slice((page - 1) * perPage, page * perPage);
+
+  if (loading) return <div className="py-10 text-center text-sm text-slate-400">Cargando cuentas…</div>;
+  if (accounts.length === 0) return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 py-12 text-center">
+      <p className="text-sm font-medium text-slate-500">No hay cuentas configuradas en el plan de cuentas.</p>
+      <p className="mt-1 text-xs text-slate-400">Ve a Contabilidad → Plan de Cuentas para agregar cuentas.</p>
+    </div>
+  );
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="border-b border-slate-100 px-5 py-3">
+        <div className="relative">
+          <span className="absolute left-3 top-2.5 text-slate-400">🔍</span>
+          <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            placeholder="Buscar cuenta" className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-indigo-400" />
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-100 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <th className="px-5 py-3">Cuenta contable</th>
+              {report === '606' ? (
+                <>
+                  <th className="px-4 py-3 w-56">Categoría DGII</th>
+                  <th className="px-4 py-3 w-32">Tipo de compra</th>
+                </>
+              ) : (
+                <th className="px-4 py-3 w-72">Tipo de ingreso</th>
+              )}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-50">
+            {paged.length === 0 ? (
+              <tr><td colSpan={3} className="py-10 text-center text-sm text-slate-400">Sin resultados</td></tr>
+            ) : paged.map((a) => (
+              <tr key={a.id} className="hover:bg-slate-50/60">
+                <td className="px-5 py-2.5">
+                  <span className="font-medium text-slate-800">{a.name}</span>
+                  <span className="ml-2 text-xs text-slate-400">{a.code}</span>
+                </td>
+                {report === '606' ? (
+                  <>
+                    <td className="px-4 py-2">
+                      <select value={a.mapping?.report606Cat ?? ''}
+                        onChange={(e) => updateMapping(a.id, 'report606Cat', e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm outline-none focus:border-indigo-400">
+                        <option value="">No Incluir</option>
+                        {CAT_606.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </td>
+                    <td className="px-4 py-2">
+                      <select value={a.mapping?.report606Type ?? ''}
+                        onChange={(e) => updateMapping(a.id, 'report606Type', e.target.value)}
+                        disabled={!a.mapping?.report606Cat}
+                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm outline-none focus:border-indigo-400 disabled:opacity-40">
+                        <option value="">—</option>
+                        <option value="Bienes">Bienes</option>
+                        <option value="Servicio">Servicio</option>
+                      </select>
+                    </td>
+                  </>
+                ) : (
+                  <td className="px-4 py-2">
+                    <select value={a.mapping?.report607Cat ?? ''}
+                      onChange={(e) => updateMapping(a.id, 'report607Cat', e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm outline-none focus:border-indigo-400">
+                      <option value="">No Incluir</option>
+                      {CAT_607.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <TablePagination total={filtered.length} page={page} perPage={perPage}
+        onPage={setPage} onPerPage={(n) => { setPerPage(n); setPage(1); }} />
+    </div>
+  );
+}
+
+/* ── Tab: Reportes Fiscales ──────────────────────────────────────── */
+function ReportsTab({ cfg, patch, saving, tenantId }: { cfg: FiscalConfig; patch: (d: Partial<FiscalConfig>) => void; saving: boolean; tenantId: string }) {
+  const [activeReport, setActiveReport] = useState<'606' | '607'>('606');
 
   return (
     <div className="space-y-5">
-      <SectionCard title="Formatos DGII habilitados" description="Elige qué declaraciones aparecen en la sección de Contabilidad.">
-        <div className="divide-y divide-slate-100">
-          {DGII_FORMATS.map((f) => (
-            <FieldRow key={f.code} label={f.label}>
-              <Toggle disabled={saving} checked={cfg.enabledDgiiFormats.includes(f.code)} onChange={() => toggleFormat(f.code)} />
-            </FieldRow>
-          ))}
+      {/* Fiscal mapping section */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 flex items-center justify-between gap-4">
+          <div>
+            <h4 className="text-sm font-bold text-slate-900">Configuración de reportes fiscales</h4>
+            <p className="mt-0.5 text-xs text-slate-500">Selecciona un reporte y configura sus categorías DGII.</p>
+          </div>
+          <div className="flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+            {(['606', '607'] as const).map((r) => (
+              <button key={r} onClick={() => setActiveReport(r)}
+                className={`flex items-center gap-1.5 rounded-md px-4 py-1.5 text-sm font-semibold transition-all ${activeReport === r ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+                <span className="text-xs">📄</span> Reporte {r}
+              </button>
+            ))}
+          </div>
         </div>
-      </SectionCard>
+        <FiscalMappingTable tenantId={tenantId} report={activeReport} />
+      </div>
 
       <SectionCard title="Preferencias de exportación" description="Formato predeterminado al descargar declaraciones.">
         <div className="flex gap-2">
@@ -908,7 +1061,7 @@ export function TaxesPanel({ tenantId }: { tenantId: string }) {
         <div>
           {active === 'taxes'      && <TaxesTab      tenantId={tenantId} />}
           {active === 'retentions' && <RetentionsTab tenantId={tenantId} />}
-          {active === 'reports'    && <ReportsTab    cfg={cfg} patch={patch} saving={saving} />}
+          {active === 'reports'    && <ReportsTab    cfg={cfg} patch={patch} saving={saving} tenantId={tenantId} />}
           {active === 'advanced'   && <AdvancedTab   cfg={cfg} patch={patch} saving={saving} />}
         </div>
       )}

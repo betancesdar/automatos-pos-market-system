@@ -1,4 +1,4 @@
-import { Controller, Get, Put, Post, Patch, Delete, Body, Param } from '@nestjs/common';
+import { Controller, Get, Put, Post, Patch, Delete, Body, Param, Query } from '@nestjs/common';
 import { TenantService } from './tenant.service';
 import type { UpdateFiscalConfigInput, TaxInput, RetentionInput } from './tenant.service';
 import { NcfType } from '@prisma/client';
@@ -108,5 +108,23 @@ export class TenantController {
   @Delete('retentions/:id')
   deleteRetention(@TenantId() tenantId: string, @Param('id') id: string) {
     return this.tenantService.deleteRetention(tenantId, id);
+  }
+
+  // ── DGII account mapping endpoints ──────────────────────────────────────
+
+  @Get('dgii-mappings')
+  getDgiiMappings(@TenantId() tenantId: string, @Query('report') report: string) {
+    const r = report === '607' ? '607' : '606';
+    return this.tenantService.getDgiiMappings(tenantId, r);
+  }
+
+  @RequirePermissions('tenant.manage')
+  @Put('dgii-mappings/:accountId')
+  upsertDgiiMapping(
+    @TenantId() tenantId: string,
+    @Param('accountId') accountId: string,
+    @Body() body: { report606Cat?: string | null; report606Type?: string | null; report607Cat?: string | null },
+  ) {
+    return this.tenantService.upsertDgiiMapping(tenantId, accountId, body);
   }
 }
