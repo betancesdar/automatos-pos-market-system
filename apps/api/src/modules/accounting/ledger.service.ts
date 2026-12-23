@@ -12,97 +12,191 @@ interface CoaEntry {
   parentCode?: string; role?: string;
 }
 
-/** Plan de cuentas estándar para pequeño comercio RD (PCGA/NIIF simplificado) */
+/** Plan de cuentas estándar RD — PCGA/NIIF simplificado con códigos jerárquicos */
 const DEFAULT_COA: CoaEntry[] = [
   // ── 1 ACTIVOS ──
   { code: '1', name: 'Activos', type: 'ASSET', nature: 'DEBIT', isMovement: false, description: 'Recursos controlados por la empresa' },
-  { code: '11', name: 'Activos corrientes', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1' },
-  { code: '111', name: 'Efectivo y equivalentes de efectivo', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '11' },
-  { code: '1111', name: 'Caja', type: 'ASSET', nature: 'DEBIT', isMovement: false, accountUse: 'Bancos tipo efectivo', parentCode: '111', role: 'CASH' },
-  { code: '11111', name: 'Efectivo POS – Terminal principal', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo efectivo', parentCode: '1111' },
-  { code: '11112', name: 'Caja chica', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo efectivo', parentCode: '1111' },
-  { code: '11113', name: 'Caja general', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo efectivo', parentCode: '1111' },
-  { code: '1112', name: 'Bancos', type: 'ASSET', nature: 'DEBIT', isMovement: false, accountUse: 'Bancos tipo bancos', parentCode: '111', role: 'BANK' },
-  { code: '11121', name: 'Banco 1', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo bancos', parentCode: '1112' },
-  { code: '112', name: 'Deudores comerciales y otras cuentas por cobrar', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '11' },
-  { code: '1121', name: 'Cuentas por cobrar comerciales', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '112' },
-  { code: '11211', name: 'Cuentas por cobrar clientes', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Cuentas por cobrar', parentCode: '1121', role: 'AR' },
-  { code: '11212', name: 'Deterioro acumulado de cuentas por cobrar', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '1121' },
-  { code: '1122', name: 'Cuentas por cobrar a socios y accionistas', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '112' },
-  { code: '11221', name: 'Cuentas por cobrar a socios', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1122' },
-  { code: '11222', name: 'Cuentas por cobrar a accionistas', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1122' },
-  { code: '113', name: 'Inventarios', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '11' },
-  { code: '1131', name: 'Inventario de mercancías', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '113', role: 'INVENTORY' },
-  { code: '114', name: 'Impuestos pagados por anticipado', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '11' },
-  { code: '1141', name: 'ITBIS adelantado (pagado en compras)', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '114', role: 'ITBIS_PAID' },
-  { code: '1142', name: 'ISR pagado por anticipado', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '114' },
-  { code: '115', name: 'Inversiones financieras a corto plazo', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '11' },
-  { code: '12', name: 'Activos no corrientes', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1' },
-  { code: '121', name: 'Propiedad, planta y equipo', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '12' },
-  { code: '1211', name: 'Equipo de cómputo', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '121' },
-  { code: '1212', name: 'Mobiliario y equipo de oficina', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '121' },
-  { code: '1213', name: 'Vehículos', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '121' },
-  { code: '1214', name: 'Mejoras a propiedades arrendadas', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '121' },
-  { code: '1215', name: 'Depreciación acumulada', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '121' },
+  { code: '1.1', name: 'Activos Corrientes', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1' },
+  { code: '1.1.01', name: 'Efectivo y Equivalentes de Efectivo', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1.1' },
+  { code: '1.1.01.01', name: 'Caja General', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo efectivo', parentCode: '1.1.01', role: 'CASH' },
+  { code: '1.1.01.02', name: 'Caja Chica', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo efectivo', parentCode: '1.1.01' },
+  { code: '1.1.01.03', name: 'Banco BHD León C/C', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo bancos', parentCode: '1.1.01', role: 'BANK' },
+  { code: '1.1.01.04', name: 'Banco Popular C/C', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo bancos', parentCode: '1.1.01' },
+  { code: '1.1.01.05', name: 'Banco de Reservas C/C', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Bancos tipo bancos', parentCode: '1.1.01' },
+  { code: '1.1.02', name: 'Cuentas por Cobrar', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1.1' },
+  { code: '1.1.02.01', name: 'Clientes', type: 'ASSET', nature: 'DEBIT', isMovement: true, accountUse: 'Cuentas por cobrar', parentCode: '1.1.02', role: 'AR' },
+  { code: '1.1.02.02', name: 'Deterioro Acumulado de Cuentas por Cobrar', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '1.1.02' },
+  { code: '1.1.02.03', name: 'CxC a Empleados y Accionistas', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.1.02' },
+  { code: '1.1.02.04', name: 'Anticipos a Proveedores', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.1.02' },
+  { code: '1.1.03', name: 'Inventarios', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1.1' },
+  { code: '1.1.03.01', name: 'Inventario de Mercancías', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.1.03', role: 'INVENTORY' },
+  { code: '1.1.03.02', name: 'Mercancía en Tránsito', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.1.03' },
+  { code: '1.1.04', name: 'Impuestos Pagados por Anticipado', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1.1' },
+  { code: '1.1.04.01', name: 'ITBIS a Favor', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.1.04', role: 'ITBIS_PAID' },
+  { code: '1.1.04.02', name: 'ISR Pagado por Anticipado', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.1.04' },
+  { code: '1.1.04.03', name: 'Retenciones del ITBIS Recibidas', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.1.04' },
+  { code: '1.1.05', name: 'Otros Activos Corrientes', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1.1' },
+  { code: '1.1.05.01', name: 'Gastos Pagados por Anticipado', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.1.05' },
+  { code: '1.1.05.02', name: 'Depósitos en Garantía C/P', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.1.05' },
+  { code: '1.2', name: 'Activos No Corrientes', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1' },
+  { code: '1.2.01', name: 'Propiedad, Planta y Equipo', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1.2' },
+  { code: '1.2.01.01', name: 'Terrenos', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.01.02', name: 'Edificios y Construcciones', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.01.03', name: 'Mejoras a Propiedades Arrendadas', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.01.04', name: 'Mobiliario y Equipo de Oficina', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.01.05', name: 'Equipo de Cómputo y Tecnología', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.01.06', name: 'Vehículos y Equipos de Transporte', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.01.07', name: 'Dep. Acumulada – Edificios', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.01.08', name: 'Dep. Acumulada – Mejoras', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.01.09', name: 'Dep. Acumulada – Mobiliario', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.01.10', name: 'Dep. Acumulada – Cómputo', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.01.11', name: 'Dep. Acumulada – Vehículos', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '1.2.01' },
+  { code: '1.2.02', name: 'Activos Intangibles', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1.2' },
+  { code: '1.2.02.01', name: 'Licencias y Software', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.2.02' },
+  { code: '1.2.02.02', name: 'Marcas y Patentes', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.2.02' },
+  { code: '1.2.02.03', name: 'Amortización Acumulada – Intangibles', type: 'ASSET', nature: 'CREDIT', isMovement: true, parentCode: '1.2.02' },
+  { code: '1.2.03', name: 'Otros Activos No Corrientes', type: 'ASSET', nature: 'DEBIT', isMovement: false, parentCode: '1.2' },
+  { code: '1.2.03.01', name: 'Inversiones a Largo Plazo', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.2.03' },
+  { code: '1.2.03.02', name: 'Depósitos en Garantía L/P', type: 'ASSET', nature: 'DEBIT', isMovement: true, parentCode: '1.2.03' },
   // ── 2 PASIVOS ──
   { code: '2', name: 'Pasivos', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, description: 'Obligaciones de la empresa con terceros' },
-  { code: '21', name: 'Pasivos corrientes', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2' },
-  { code: '211', name: 'Cuentas por pagar comerciales', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '21' },
-  { code: '2111', name: 'Cuentas por pagar a proveedores', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, accountUse: 'Cuentas por pagar', parentCode: '211', role: 'AP' },
-  { code: '2112', name: 'Anticipos recibidos de clientes', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '211' },
-  { code: '212', name: 'Impuestos por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '21' },
-  { code: '2121', name: 'ITBIS por pagar (cobrado en ventas)', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '212', role: 'ITBIS_PAYABLE' },
-  { code: '2122', name: 'ISR retenido a empleados por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '212' },
-  { code: '2123', name: 'ISR retenido a proveedores por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '212' },
-  { code: '2124', name: 'ITBIS retenido por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '212' },
-  { code: '213', name: 'Nóminas y prestaciones por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '21' },
-  { code: '2131', name: 'Sueldos y salarios por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '213' },
-  { code: '2132', name: 'Prestaciones laborales por pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '213' },
-  { code: '214', name: 'Préstamos y financiamientos a corto plazo', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '21' },
-  { code: '2141', name: 'Préstamos bancarios a corto plazo', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '214' },
-  { code: '22', name: 'Pasivos no corrientes', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2' },
-  { code: '2211', name: 'Préstamos bancarios a largo plazo', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '22' },
+  { code: '2.1', name: 'Pasivos Corrientes', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2' },
+  { code: '2.1.01', name: 'Cuentas por Pagar Comerciales', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2.1' },
+  { code: '2.1.01.01', name: 'Proveedores', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, accountUse: 'Cuentas por pagar', parentCode: '2.1.01', role: 'AP' },
+  { code: '2.1.01.02', name: 'Anticipos Recibidos de Clientes', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.01' },
+  { code: '2.1.01.03', name: 'Cuentas por Pagar Diversas', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.01' },
+  { code: '2.1.02', name: 'Impuestos y Retenciones por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2.1' },
+  { code: '2.1.02.01', name: 'ITBIS por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.02', role: 'ITBIS_PAYABLE' },
+  { code: '2.1.02.02', name: 'ISR Retenido a Empleados por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.02' },
+  { code: '2.1.02.03', name: 'ISR Retenido a Proveedores por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.02' },
+  { code: '2.1.02.04', name: 'ITBIS Retenido por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.02' },
+  { code: '2.1.02.05', name: 'ISR de la Empresa por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.02' },
+  { code: '2.1.02.06', name: 'Otros Impuestos por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.02' },
+  { code: '2.1.03', name: 'Nóminas y Beneficios Laborales por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2.1' },
+  { code: '2.1.03.01', name: 'Sueldos y Salarios por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.03' },
+  { code: '2.1.03.02', name: 'AFP por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.03' },
+  { code: '2.1.03.03', name: 'ARS por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.03' },
+  { code: '2.1.03.04', name: 'Infotep por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.03' },
+  { code: '2.1.03.05', name: 'Prestaciones Laborales por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.03' },
+  { code: '2.1.04', name: 'Financiamientos a Corto Plazo', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2.1' },
+  { code: '2.1.04.01', name: 'Préstamos Bancarios C/P', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.04' },
+  { code: '2.1.04.02', name: 'Tarjetas de Crédito por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.04' },
+  { code: '2.1.04.03', name: 'Líneas de Crédito Bancarias', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.1.04' },
+  { code: '2.2', name: 'Pasivos No Corrientes', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2' },
+  { code: '2.2.01', name: 'Préstamos a Largo Plazo', type: 'LIABILITY', nature: 'CREDIT', isMovement: false, parentCode: '2.2' },
+  { code: '2.2.01.01', name: 'Préstamos Bancarios L/P', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.2.01' },
+  { code: '2.2.01.02', name: 'Hipotecas por Pagar', type: 'LIABILITY', nature: 'CREDIT', isMovement: true, parentCode: '2.2.01' },
   // ── 3 PATRIMONIO ──
   { code: '3', name: 'Patrimonio', type: 'EQUITY', nature: 'CREDIT', isMovement: false, description: 'Interés residual de los propietarios' },
-  { code: '31', name: 'Capital social', type: 'EQUITY', nature: 'CREDIT', isMovement: false, parentCode: '3' },
-  { code: '3111', name: 'Capital aportado', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '31', role: 'EQUITY' },
-  { code: '32', name: 'Resultados acumulados', type: 'EQUITY', nature: 'CREDIT', isMovement: false, parentCode: '3' },
-  { code: '3211', name: 'Utilidades retenidas de ejercicios anteriores', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '32' },
-  { code: '3212', name: 'Pérdidas acumuladas', type: 'EQUITY', nature: 'DEBIT', isMovement: true, parentCode: '32' },
-  { code: '3213', name: 'Utilidad (pérdida) del ejercicio', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '32' },
+  { code: '3.1', name: 'Capital Social', type: 'EQUITY', nature: 'CREDIT', isMovement: false, parentCode: '3' },
+  { code: '3.1.01', name: 'Capital Aportado', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '3.1', role: 'EQUITY' },
+  { code: '3.2', name: 'Reservas', type: 'EQUITY', nature: 'CREDIT', isMovement: false, parentCode: '3' },
+  { code: '3.2.01', name: 'Reserva Legal', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '3.2' },
+  { code: '3.2.02', name: 'Otras Reservas', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '3.2' },
+  { code: '3.3', name: 'Resultados Acumulados', type: 'EQUITY', nature: 'CREDIT', isMovement: false, parentCode: '3' },
+  { code: '3.3.01', name: 'Utilidades Acumuladas', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '3.3' },
+  { code: '3.3.02', name: 'Pérdidas Acumuladas', type: 'EQUITY', nature: 'DEBIT', isMovement: true, parentCode: '3.3' },
+  { code: '3.3.03', name: 'Utilidad del Ejercicio', type: 'EQUITY', nature: 'CREDIT', isMovement: true, parentCode: '3.3' },
   // ── 4 INGRESOS ──
   { code: '4', name: 'Ingresos', type: 'INCOME', nature: 'CREDIT', isMovement: false, description: 'Incrementos de beneficios económicos durante el período' },
-  { code: '41', name: 'Ingresos operacionales', type: 'INCOME', nature: 'CREDIT', isMovement: false, parentCode: '4' },
-  { code: '4111', name: 'Ingresos por ventas de mercancías', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '41', role: 'SALES_INCOME' },
-  { code: '4112', name: 'Ingresos por servicios prestados', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '41' },
-  { code: '4113', name: 'Devoluciones y descuentos en ventas', type: 'INCOME', nature: 'DEBIT', isMovement: true, parentCode: '41' },
-  { code: '42', name: 'Otros ingresos', type: 'INCOME', nature: 'CREDIT', isMovement: false, parentCode: '4' },
-  { code: '4211', name: 'Ingresos financieros (intereses ganados)', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '42' },
-  { code: '4212', name: 'Ganancia en venta de activos', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '42' },
-  { code: '4213', name: 'Otros ingresos no operacionales', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '42' },
+  { code: '4.1', name: 'Ingresos Operacionales', type: 'INCOME', nature: 'CREDIT', isMovement: false, parentCode: '4' },
+  { code: '4.1.01', name: 'Ventas de Mercancías y Servicios', type: 'INCOME', nature: 'CREDIT', isMovement: false, parentCode: '4.1' },
+  { code: '4.1.01.01', name: 'Ventas de Mercancías', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '4.1.01', role: 'SALES_INCOME' },
+  { code: '4.1.01.02', name: 'Ventas de Servicios', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '4.1.01' },
+  { code: '4.1.01.03', name: 'Devoluciones y Descuentos en Ventas', type: 'INCOME', nature: 'DEBIT', isMovement: true, parentCode: '4.1.01' },
+  { code: '4.2', name: 'Otros Ingresos', type: 'INCOME', nature: 'CREDIT', isMovement: false, parentCode: '4' },
+  { code: '4.2.01', name: 'Ingresos No Operacionales', type: 'INCOME', nature: 'CREDIT', isMovement: false, parentCode: '4.2' },
+  { code: '4.2.01.01', name: 'Ingresos Financieros', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '4.2.01' },
+  { code: '4.2.01.02', name: 'Ganancia en Venta de Activos', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '4.2.01' },
+  { code: '4.2.01.03', name: 'Ingresos por Arrendamientos', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '4.2.01' },
+  { code: '4.2.01.04', name: 'Otros Ingresos Extraordinarios', type: 'INCOME', nature: 'CREDIT', isMovement: true, parentCode: '4.2.01' },
   // ── 5 COSTOS Y GASTOS ──
-  { code: '5', name: 'Costos y gastos', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, description: 'Decrementos de beneficios económicos durante el período' },
-  { code: '51', name: 'Costo de ventas', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
-  { code: '5111', name: 'Costo de mercancías vendidas', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '51', role: 'COGS' },
-  { code: '5112', name: 'Devoluciones y descuentos en compras', type: 'EXPENSE', nature: 'CREDIT', isMovement: true, parentCode: '51' },
-  { code: '52', name: 'Gastos de ventas y distribución', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
-  { code: '5211', name: 'Comisiones a vendedores', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '52' },
-  { code: '5212', name: 'Publicidad y mercadeo', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '52' },
-  { code: '5213', name: 'Flete y transporte de ventas', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '52' },
-  { code: '53', name: 'Gastos generales y de administración', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
-  { code: '5311', name: 'Sueldos y salarios (admin)', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53', role: 'EXPENSE' },
-  { code: '5312', name: 'Alquiler de local', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
-  { code: '5313', name: 'Energía eléctrica', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
-  { code: '5314', name: 'Agua y alcantarillado', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
-  { code: '5315', name: 'Teléfono e internet', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
-  { code: '5316', name: 'Papelería y útiles de oficina', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
-  { code: '5317', name: 'Seguros', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
-  { code: '5318', name: 'Depreciación del período', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
-  { code: '5319', name: 'Gastos varios y menores', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '53' },
-  { code: '54', name: 'Gastos financieros', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
-  { code: '5411', name: 'Intereses y comisiones bancarias', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '54' },
-  { code: '5412', name: 'Pérdida en diferencial cambiario', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '54' },
+  { code: '5', name: 'Costos y Gastos', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, description: 'Decrementos de beneficios económicos durante el período' },
+  { code: '5.1', name: 'Costo de Ventas', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5.1.01', name: 'Costo de Mercancías', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5.1' },
+  { code: '5.1.01.01', name: 'Costo de Mercancías Vendidas', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.1.01', role: 'COGS' },
+  { code: '5.1.01.02', name: 'Devoluciones en Compras', type: 'EXPENSE', nature: 'CREDIT', isMovement: true, parentCode: '5.1.01' },
+  { code: '5.2', name: 'Gastos de Personal', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5.2.01', name: 'Sueldos y Beneficios', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5.2' },
+  { code: '5.2.01.01', name: 'Sueldos y Salarios Administrativos', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.2.01', role: 'EXPENSE' },
+  { code: '5.2.01.02', name: 'Sueldos y Salarios de Ventas', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.2.01' },
+  { code: '5.2.01.03', name: 'Horas Extras', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.2.01' },
+  { code: '5.2.01.04', name: 'Bonificaciones', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.2.01' },
+  { code: '5.2.01.05', name: 'Comisiones a Empleados', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.2.01' },
+  { code: '5.2.01.06', name: 'AFP (Aporte Empleador)', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.2.01' },
+  { code: '5.2.01.07', name: 'ARS (Aporte Empleador)', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.2.01' },
+  { code: '5.2.01.08', name: 'Infotep', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.2.01' },
+  { code: '5.2.01.09', name: 'Preaviso y Cesantía', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.2.01' },
+  { code: '5.3', name: 'Gastos de Ventas y Distribución', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5.3.01', name: 'Gastos Comerciales', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5.3' },
+  { code: '5.3.01.01', name: 'Publicidad y Mercadeo', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.3.01' },
+  { code: '5.3.01.02', name: 'Comisiones a Vendedores Externos', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.3.01' },
+  { code: '5.3.01.03', name: 'Flete y Transporte de Ventas', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.3.01' },
+  { code: '5.3.01.04', name: 'Gastos de Representación', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.3.01' },
+  { code: '5.3.01.05', name: 'Empaques y Materiales', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.3.01' },
+  { code: '5.4', name: 'Gastos Generales de Administración', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5.4.01', name: 'Gastos Operativos', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5.4' },
+  { code: '5.4.01.01', name: 'Alquiler de Local', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.4.01' },
+  { code: '5.4.01.02', name: 'Energía Eléctrica', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.4.01' },
+  { code: '5.4.01.03', name: 'Agua y Alcantarillado', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.4.01' },
+  { code: '5.4.01.04', name: 'Teléfono e Internet', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.4.01' },
+  { code: '5.4.01.05', name: 'Combustible y Lubricantes', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.4.01' },
+  { code: '5.4.01.06', name: 'Mantenimiento y Reparaciones', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.4.01' },
+  { code: '5.4.01.07', name: 'Papelería y Útiles de Oficina', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.4.01' },
+  { code: '5.4.01.08', name: 'Seguridad y Vigilancia', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.4.01' },
+  { code: '5.4.01.09', name: 'Gastos de Limpieza', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.4.01' },
+  { code: '5.4.01.10', name: 'Gastos Varios y Menores', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.4.01' },
+  { code: '5.5', name: 'Gastos de Seguros', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5.5.01', name: 'Seguros', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5.5' },
+  { code: '5.5.01.01', name: 'Seguro de Propiedades', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.5.01' },
+  { code: '5.5.01.02', name: 'Seguro de Vehículos', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.5.01' },
+  { code: '5.5.01.03', name: 'Seguro Médico (Empresa)', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.5.01' },
+  { code: '5.5.01.04', name: 'Seguro de Responsabilidad Civil', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.5.01' },
+  { code: '5.6', name: 'Gastos de Activos Fijos y Amortizaciones', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5.6.01', name: 'Depreciaciones y Amortizaciones', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5.6' },
+  { code: '5.6.01.01', name: 'Depreciación del Período', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.6.01' },
+  { code: '5.6.01.02', name: 'Amortización del Período', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.6.01' },
+  { code: '5.7', name: 'Gastos Financieros', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5.7.01', name: 'Costos Financieros', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5.7' },
+  { code: '5.7.01.01', name: 'Intereses y Comisiones Bancarias', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.7.01' },
+  { code: '5.7.01.02', name: 'Pérdida en Diferencial Cambiario', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.7.01' },
+  { code: '5.7.01.03', name: 'Otros Gastos Financieros', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.7.01' },
+  { code: '5.8', name: 'Gastos Extraordinarios', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5' },
+  { code: '5.8.01', name: 'Gastos No Recurrentes', type: 'EXPENSE', nature: 'DEBIT', isMovement: false, parentCode: '5.8' },
+  { code: '5.8.01.01', name: 'Pérdida en Venta de Activos', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.8.01' },
+  { code: '5.8.01.02', name: 'Multas y Recargos Fiscales', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.8.01' },
+  { code: '5.8.01.03', name: 'Otros Gastos Extraordinarios', type: 'EXPENSE', nature: 'DEBIT', isMovement: true, parentCode: '5.8.01' },
 ];
+
+/** Sugiere categoría DGII 606/607 según tipo y nombre de la cuenta. */
+function getDgiiMappingForEntry(a: CoaEntry): { report606Cat?: string; report606Type?: string; report607Cat?: string } | null {
+  if (!a.isMovement) return null;
+  const n = a.name.toLowerCase();
+  if (a.type === 'INCOME') {
+    if (n.includes('financiero') || n.includes('interes')) return { report607Cat: 'Ingresos financieros' };
+    if (n.includes('arrendamiento')) return { report607Cat: 'Ingresos por arrendamientos' };
+    if (n.includes('activo') && (n.includes('venta') || n.includes('ganancia'))) return { report607Cat: 'Ingresos por ventas de activos depreciables' };
+    if (n.includes('extraordinario')) return { report607Cat: 'Ingresos extraordinarios' };
+    if (n.includes('otro') || n.includes('otros')) return { report607Cat: 'Otros ingresos' };
+    if (n.includes('devolucion') || n.includes('devolución') || n.includes('descuento')) return null;
+    return { report607Cat: 'Ingresos por operaciones (No financieras)' };
+  }
+  if (a.type === 'EXPENSE') {
+    if (a.role === 'COGS') return { report606Cat: 'Compras y gastos que hacen parte del costo de venta', report606Type: 'Bienes' };
+    if (n.includes('devolucion') || n.includes('devolución')) return null;
+    if (n.includes('sueldo') || n.includes('salario') || n.includes('afp') || n.includes('ars') || n.includes('infotep') || n.includes('hora extra') || n.includes('bonificacion') || n.includes('cesantia') || n.includes('preaviso'))
+      return { report606Cat: 'Gastos de personal', report606Type: 'Servicio' };
+    if (n.includes('alquiler') || n.includes('arrendamiento')) return { report606Cat: 'Arrendamientos', report606Type: 'Servicio' };
+    if (n.includes('seguro')) return { report606Cat: 'Gastos de seguro', report606Type: 'Servicio' };
+    if (n.includes('financiero') || n.includes('interes') || n.includes('cambiario') || n.includes('comision bancaria')) return { report606Cat: 'Gastos financieros', report606Type: 'Servicio' };
+    if (n.includes('depreciacion') || n.includes('depreciación') || n.includes('amortizacion') || n.includes('amortización')) return { report606Cat: 'Gastos de activos fijos', report606Type: 'Servicio' };
+    if (n.includes('representacion') || n.includes('representación')) return { report606Cat: 'Gastos de representación', report606Type: 'Servicio' };
+    if (n.includes('multa') || n.includes('recargo') || n.includes('extraordinario') || n.includes('perdida') || n.includes('pérdida')) return { report606Cat: 'Gastos extraordinarios', report606Type: 'Servicio' };
+    if (n.includes('publicidad') || n.includes('mercadeo') || n.includes('flete') || n.includes('transporte') || n.includes('comision a vendedor') || n.includes('empaque')) return { report606Cat: 'Gastos por trabajo, suministros y servicios', report606Type: 'Servicio' };
+    return { report606Cat: 'Otras deducciones admitidas', report606Type: 'Servicio' };
+  }
+  return null;
+}
 
 const ACCOUNT_IMPORT_FIELDS = [
   { value: 'code', label: 'Código' },
@@ -151,6 +245,10 @@ export class LedgerService {
       if (a.role) {
         await this.prisma.accountMapping.create({ data: { tenantId, role: a.role, accountId: acc.id } });
       }
+      const dgiiMap = getDgiiMappingForEntry(a);
+      if (dgiiMap && Object.keys(dgiiMap).length > 0) {
+        await this.prisma.dgiiAccountMapping.create({ data: { tenantId, accountId: acc.id, ...dgiiMap } });
+      }
     }
   }
 
@@ -191,6 +289,13 @@ export class LedgerService {
         const existing = await this.prisma.accountMapping.findFirst({ where: { tenantId, role: a.role } });
         if (!existing) {
           await this.prisma.accountMapping.create({ data: { tenantId, role: a.role, accountId: acc.id } });
+        }
+      }
+      const dgiiMap = getDgiiMappingForEntry(a);
+      if (dgiiMap && Object.keys(dgiiMap).length > 0) {
+        const hasDgii = await this.prisma.dgiiAccountMapping.findUnique({ where: { tenantId_accountId: { tenantId, accountId: acc.id } } });
+        if (!hasDgii) {
+          await this.prisma.dgiiAccountMapping.create({ data: { tenantId, accountId: acc.id, ...dgiiMap } });
         }
       }
       created++;
